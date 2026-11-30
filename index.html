@@ -349,9 +349,65 @@ pre.rep,textarea.rep{white-space:pre-wrap;word-break:break-word;background:var(-
   border: 1px solid var(--glass-border) !important;
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
 }
+
+/* ═══ MUZN splash + loader ═══ */
+#mz-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:radial-gradient(120% 90% at 50% 18%,#1d2236 0%,#0f1117 58%,#07080c 100%);color:#fff;font-family:'Cairo','Segoe UI',Tahoma,sans-serif;transition:opacity .55s ease,visibility .55s}
+#mz-splash.out{opacity:0;visibility:hidden}
+.mz-logo{position:relative;width:104px;height:104px;display:grid;place-items:center}
+.mz-logo .ring{position:absolute;inset:0;border-radius:50%;border:3px solid transparent;border-top-color:#f3e02b;border-right-color:rgba(243,224,43,.3);animation:mzspin 1.1s linear infinite}
+.mz-logo .ring.r2{inset:11px;border-top-color:rgba(243,224,43,.5);border-right-color:transparent;animation-duration:1.8s;animation-direction:reverse}
+.mz-logo .tile{width:66px;height:66px;border-radius:20px;background:linear-gradient(145deg,#fff58a,#f3e02b 55%,#d6c418);color:#191a0c;display:grid;place-items:center;font-weight:900;font-size:34px;line-height:1;font-family:'Cairo',sans-serif;box-shadow:0 10px 38px rgba(243,224,43,.32);animation:mzpulse 1.9s ease-in-out infinite}
+.mz-word{display:flex;gap:2px;direction:ltr;font-weight:900;font-size:34px;letter-spacing:.2em;margin-right:-.2em}
+.mz-word span{opacity:0;transform:translateY(12px);animation:mzletter .6s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*.1s + .15s)}
+.mz-sub{font-size:13px;color:#a1a7b6;letter-spacing:.05em;margin-top:-10px}
+.mz-bar{width:190px;height:4px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.mz-bar i{display:block;height:100%;width:42%;border-radius:99px;background:linear-gradient(90deg,transparent,#f3e02b,transparent);animation:mzbar 1.25s ease-in-out infinite}
+.mz-msg{min-height:20px;font-size:12px;color:#8b92a3}
+#mz-loader{position:fixed;inset:0;z-index:2147482000;display:none;align-items:center;justify-content:center;background:rgba(8,10,15,.55);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+#mz-loader.on{display:flex;animation:mzfade .2s ease}
+#mz-loader .box{display:flex;flex-direction:column;align-items:center;gap:12px;padding:22px 30px;border-radius:22px;background:rgba(24,27,37,.92);border:1px solid rgba(243,224,43,.25);box-shadow:0 18px 60px rgba(0,0,0,.5);color:#fff;font-family:'Cairo','Segoe UI',Tahoma,sans-serif}
+#mz-loader .mz-logo{width:68px;height:68px}
+#mz-loader .mz-logo .tile{width:42px;height:42px;border-radius:13px;font-size:22px;animation-duration:1.5s}
+#mz-loader .mz-logo .ring.r2{inset:8px}
+#mz-loader .lm{font-size:13px;font-weight:700;color:#e8eaf0;text-align:center;max-width:240px}
+@keyframes mzspin{to{transform:rotate(360deg)}}
+@keyframes mzpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@keyframes mzletter{to{opacity:1;transform:none}}
+@keyframes mzbar{0%{transform:translateX(-120%)}100%{transform:translateX(260%)}}
+@keyframes mzfade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.mz-logo .ring,.mz-logo .tile,.mz-bar i{animation:none}.mz-word span{animation-duration:.01s;animation-delay:0s}}
 </style>
 </head>
 <body>
+<div id="mz-splash" role="status" aria-live="polite" aria-label="MUZN — جاري التحميل">
+  <div class="mz-logo"><i class="ring"></i><i class="ring r2"></i><div class="tile">M</div></div>
+  <div class="mz-word" aria-hidden="true"><span style="--i:0">M</span><span style="--i:1">U</span><span style="--i:2">Z</span><span style="--i:3">N</span></div>
+  <div class="mz-sub">للصناعات الغذائية</div>
+  <div class="mz-bar"><i></i></div>
+  <div class="mz-msg" id="mz-msg">جاري التشغيل…</div>
+</div>
+<div id="mz-loader" role="status" aria-live="polite"><div class="box"><div class="mz-logo"><i class="ring"></i><i class="ring r2"></i><div class="tile">M</div></div><div class="lm" id="mz-lm">جاري التحميل…</div></div></div>
+<script>
+(function(){
+  var sp=document.getElementById('mz-splash'),t0=Date.now(),done=false;
+  function hide(){if(done)return;done=true;var w=Math.max(0,1000-(Date.now()-t0));setTimeout(function(){sp.classList.add('out');setTimeout(function(){if(sp.parentNode)sp.parentNode.removeChild(sp)},700)},w)}
+  window.MuznSplash={msg:function(t){var m=document.getElementById('mz-msg');if(m)m.textContent=t},hide:hide};
+  var n=0,tm=null;
+  window.MuznLoader={
+    show:function(msg,delay){n++;var lm=document.getElementById('mz-lm');if(lm)lm.textContent=msg||'جاري التحميل…';
+      if(n===1){clearTimeout(tm);tm=setTimeout(function(){var el=document.getElementById('mz-loader');if(el)el.classList.add('on')},delay==null?350:delay)}},
+    hide:function(){n=Math.max(0,n-1);if(n===0){clearTimeout(tm);var el=document.getElementById('mz-loader');if(el)el.classList.remove('on')}}
+  };
+  (function watch(){var a=document.getElementById('login'),b=document.getElementById('app');
+    if(!a||!b){setTimeout(watch,30);return}
+    var chk=function(){if(!a.hidden||!b.hidden)hide()};
+    var mo=new MutationObserver(chk);mo.observe(a,{attributes:true,attributeFilter:['hidden']});mo.observe(b,{attributes:true,attributeFilter:['hidden']});chk()})();
+  setTimeout(function(){if(done)return;var m=document.getElementById('mz-msg');if(m)m.textContent='الاتصال بطيء… ما زلنا نحاول';},10000);
+  setTimeout(function(){if(done)return;var m=document.getElementById('mz-msg');if(!m)return;
+    m.innerHTML='تعذّر إكمال التحميل — تحقق من الإنترنت<br><button type="button" id="mz-retry" style="margin-top:10px;background:#f3e02b;color:#191a0c;border:0;border-radius:8px;padding:9px 20px;font:800 14px Cairo,sans-serif;cursor:pointer">إعادة المحاولة</button>';
+    var b=document.getElementById('mz-retry');if(b)b.onclick=function(){location.reload()}},22000);
+})();
+</script>
 
 <div id="login" class="loginwrap" hidden>
   <div class="logincard">
@@ -1946,7 +2002,22 @@ const sb=window.supabase.createClient(url,key,{
   }
 });
   let chan=null, onRemote=null;
-  async function all(t){const{data,error}=await sb.from(t).select('*');if(error)throw error;return data||[]}
+  /* جلب على دفعات: Supabase يقطع كل طلب عند 1000 سطر، فنجلب الباقي بالتتابع حتى يكتمل العدد */
+  async function all(t){
+    const PAGE=1000;
+    const r=await sb.from(t).select('*',{count:'exact'}).order('id',{ascending:true}).range(0,PAGE-1);
+    if(r.error){ /* جدول بلا عمود id: نرجع للطلب العادي */
+      const r2=await sb.from(t).select('*');if(r2.error)throw r2.error;return r2.data||[];
+    }
+    let out=r.data||[];const total=typeof r.count==='number'?r.count:out.length;
+    while(out.length<total){
+      const q=await sb.from(t).select('*').order('id',{ascending:true}).range(out.length,out.length+PAGE-1);
+      if(q.error)throw q.error;
+      if(!q.data||!q.data.length)break;
+      out=out.concat(q.data);
+    }
+    return out;
+  }
   async function safeAll(t){try{return await all(t)}catch(e){return []}}
   async function listStaff(){const{data,error}=await sb.rpc('app_list_staff');if(error)throw error;return data||[]}
   async function loadDistAttendance(){
@@ -2274,6 +2345,7 @@ async function tryCommit(build, persist, options){
     const err2 = inv(draft, store);
     if(err2){ toast(err2,'err'); return false }
   }
+  MuznLoader.show('جاري الحفظ…');
   try{ await persist(draft); }
   catch(ex){
     console.error(ex);
@@ -2281,6 +2353,7 @@ async function tryCommit(build, persist, options){
     toast(message||'تعذر الحفظ — تحقق من الاتصال','err');
     return false;
   }
+  finally{ MuznLoader.hide(); }
   store = draft;
   broadcastChange();
   if(options.rerender && Array.isArray(options.rerender)){
@@ -11443,12 +11516,21 @@ document.addEventListener('click',e=>{
 
 /* ═════════ 🗺️ خريطة العملاء (Google Maps عند وجود مفتاح، وإلا OpenStreetMap) ═════════ */
 const MAP_DEFAULT=[32.1167,20.0667];
-let _mapLibP=null;
-function loadMapLib(){
-  if(_mapLibP)return _mapLibP;
+const _mapLibs={};
+const GM_DAILY_CAP=4;   /* أقصى عدد تحميلات Google لكل جهاز في اليوم */
+/* Google (مدفوعة بعد الحد المجاني) للمدير فقط وللخريطة الرئيسية فقط، وكل ما عداه OpenStreetMap المجانية */
+function mapKindFor(opts){
   const key=(store&&store.company&&store.company.gmaps_key)||'';
-  _mapLibP=new Promise((res,rej)=>{
-    if(key){
+  if(!key||(opts&&opts.provider==='osm')||!isA())return 'leaflet';
+  try{const k='mzn_gm_'+today(),n=+(localStorage.getItem(k)||0);if(n>=GM_DAILY_CAP)return 'leaflet';localStorage.setItem(k,String(n+1))}catch(e){}
+  return 'google';
+}
+function loadMapLib(kind){
+  kind=kind||'leaflet';
+  if(_mapLibs[kind])return _mapLibs[kind];
+  const key=(store&&store.company&&store.company.gmaps_key)||'';
+  _mapLibs[kind]=new Promise((res,rej)=>{
+    if(kind==='google'&&key){
       window.__gmReady=()=>res('google');
       window.gm_authFailure=()=>toast('مفتاح Google Maps غير صالح أو غير مصرّح لهذا الموقع','err');
       const sc=document.createElement('script');
@@ -11462,8 +11544,8 @@ function loadMapLib(){
       sc.onload=()=>res('leaflet');sc.onerror=()=>rej(new Error('leaflet'));
       document.head.appendChild(sc);
     }
-  }).catch(e=>{_mapLibP=null;throw e});
-  return _mapLibP;
+  }).catch(e=>{_mapLibs[kind]=null;throw e});
+  return _mapLibs[kind];
 }
 const gmapsDir=(lat,lng)=>'https://www.google.com/maps/dir/?api=1&destination='+lat+','+lng;
 const gmapsPin=(lat,lng)=>'https://www.google.com/maps/search/?api=1&query='+lat+','+lng;
@@ -11475,7 +11557,9 @@ function getGps(){
 }
 async function createMapView(el,opts){
   opts=opts||{};
-  const kind=await loadMapLib();
+  let kind;
+  MuznLoader.show('جاري تحميل الخريطة…',0);
+  try{kind=await loadMapLib(mapKindFor(opts))}finally{MuznLoader.hide()}
   const c=opts.center||MAP_DEFAULT,z=opts.zoom||12;
   const api={kind,pins:[]};
   if(kind==='google'){
@@ -11558,7 +11642,7 @@ function mountLocPicker(host,init){
     if(mv){mv.resize();return}
     try{
       const start=st.lat!=null?[st.lat,st.lng]:MAP_DEFAULT;
-      mv=await createMapView(q('[data-loc-el]'),{center:start,zoom:st.lat!=null?16:12});
+      mv=await createMapView(q('[data-loc-el]'),{center:start,zoom:st.lat!=null?16:12,provider:'osm'});
       if(st.lat!=null)pin=mv.addPin(st.lat,st.lng,{draggable:true,color:'#e53935',onDrag:(a,b)=>setLoc(a,b,true)});
       mv.onClick((a,b)=>setLoc(a,b,true));
       if(st.lat==null){try{const g=await getGps();mv.setView(g[0],g[1],15)}catch(e){}}
@@ -11627,7 +11711,7 @@ function renderCustomersMap(){
   const st=byId('cm-stats');
   if(st)st.innerHTML='<div class="stats" style="margin-bottom:10px"><div class="stat"><span>العملاء</span><b>'+rows.length+'</b></div><div class="stat"><span>على الخريطة</span><b>'+withLoc.length+'</b></div><div class="stat"><span>لديهم ستاند</span><b>'+rows.filter(c=>c.has_stand).length+'</b></div></div>';
   const lg=byId('cm-legend');
-  if(lg)lg.innerHTML='🟢 لديه ستاند &nbsp; 🟠 بدون ستاند'+(store.company&&store.company.gmaps_key?'':' &nbsp;·&nbsp; الخريطة: OpenStreetMap'+(isA()?' (أضف مفتاح Google Maps من الإدارة لعرض خرائط قوقل)':''));
+  if(lg)lg.innerHTML='🟢 لديه ستاند &nbsp; 🟠 بدون ستاند'+(store.company&&store.company.gmaps_key?(isA()?' &nbsp;·&nbsp; خريطة Google (للمدير فقط لتوفير الاستهلاك)':' &nbsp;·&nbsp; الخريطة: OpenStreetMap'):' &nbsp;·&nbsp; الخريطة: OpenStreetMap'+(isA()?' (أضف مفتاح Google Maps من الإدارة لعرض خرائط قوقل)':''));
   const ls=byId('cm-list');
   if(ls)ls.innerHTML=noLoc.length?('<div class="card"><h2 style="margin-bottom:6px">عملاء بدون موقع ('+noLoc.length+')</h2>'+noLoc.map(c=>'<div class="kv"><span>'+escHtml(c.name)+(isA()&&c.distributor_id?' · '+escHtml(dn(c.distributor_id)):'')+'</span><button class="btn-ghost sm" data-cm-loc="'+escHtml(c.id)+'">📍 تحديد الموقع</button></div>').join('')+'</div>'):'';
   if(ui.tab!=='customers_map')return;
@@ -13185,6 +13269,7 @@ async function boot(){
 
   const cfg=loadCloudCfg();
   adapter=cfg?SupabaseAdapter(cfg.url,cfg.key):LocalAdapter;
+  MuznSplash.msg(cfg?'جاري الاتصال بقاعدة البيانات…':'جاري تجهيز البيانات…');
   
   try{
     store=await adapter.init();
@@ -16594,6 +16679,7 @@ showBub=function(t,mood,ms){var b=document.getElementById('mzn-bubble');if(!b||!
   clearTimeout(bT);bT=setTimeout(hideBub,ms)};
 (function(){var s=document.createElement('style');s.textContent='#mzn-bubble:after{right:auto!important;left:var(--tx,30px)}#mzn-bubble.below:after{bottom:auto;top:-9px;transform:rotate(225deg)}.owl-svg{max-width:100%}';document.head.appendChild(s)})();
 setTimeout(pruneSeen,5000);
+const _impOrig=importDoc;importDoc=async function(k,p){MuznLoader.show(k==='image'?'جاري قراءة الفاتورة…':'جاري معالجة التسجيل…',0);try{return await _impOrig(k,p)}finally{MuznLoader.hide()}};
 
 })();
 // ==================== Service Worker Registration ====================
