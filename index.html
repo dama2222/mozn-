@@ -240,6 +240,17 @@ pre.rep,textarea.rep{white-space:pre-wrap;word-break:break-word;background:var(-
 .reset{display:block;margin:26px auto 0;background:none;border:0;color:var(--muted);font-size:12.5px;text-decoration:underline;cursor:pointer}
 @media (prefers-reduced-motion:no-preference){.sheet-card{animation:up .22s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}}
 @media print{body *{visibility:hidden}.rcpt,.rcpt *{visibility:visible}.rcpt{position:absolute;inset:0;margin:0}}
+#doc-view{position:fixed;inset:0;z-index:200000;background:#fff;display:flex;flex-direction:column}
+#doc-view .dv-bar{display:flex;gap:8px;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:#14161c}
+#doc-view .dv-bar button{min-height:44px}
+#doc-view .dv-page{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#fff;padding-bottom:env(safe-area-inset-bottom,0px)}
+@media print{
+  html body.doc-open{background:#fff!important;height:auto!important;overflow:visible!important}
+  body.doc-open>*:not(#doc-view){display:none!important}
+  body.doc-open #doc-view{position:static;display:block;visibility:visible!important}
+  body.doc-open #doc-view .dv-bar{display:none!important}
+  body.doc-open #doc-view .dv-page{overflow:visible;visibility:visible!important}
+}
 .att-photo{width:56px;height:56px;border-radius:10px;object-fit:cover;border:2px solid var(--line);cursor:pointer;background:var(--input)}
 .att-photo.big{width:100%;max-width:280px;height:auto}
 .att-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
@@ -1047,10 +1058,24 @@ function custBal(st,c,_skipTax){
   const fee=r2(Math.max(rawFee-waived,0));
   const owed=r2(Math.max(total+discTotal+fee-paid,0));              // الإجمالي المطلوب = الدين + الغرامة بعد الإعفاء
   const feeUnpaid=r2(Math.max(owed-principal,0));
+  /* توزيع السداد على أقدم فاتورة أولاً، ثم فصل المتأخر عن غير المستحق بعد */
+  const t=today();let pool=paid;const open=[];
+  for(const h of heads){
+    const a=sum(h.items,saleItemNet),used=Math.min(a,Math.max(pool,0));pool-=used;
+    const left_=r2(a-used);
+    if(left_>0.0009)open.push({date:h.date,due:addDays(h.date,(c.terms||14)+grace),left:left_});
+  }
+  let diff=r2(principal-sum(open,o=>o.left));            // رسوم مضافة (+) أو خصم (−) غير مرتبطة بفاتورة
+  for(let i=0;diff<-0.0009&&i<open.length;i++){const cut=Math.min(open[i].left,-diff);open[i].left=r2(open[i].left-cut);diff=r2(diff+cut)}
+  const openInv=open.filter(o=>o.left>0.0009);
+  const overdueInv=openInv.filter(o=>o.due<t),upcoming=openInv.filter(o=>o.due>=t).sort((a,b)=>a.due.localeCompare(b.due));
+  const extra=(diff>0.0009&&(overdueInv.length||!openInv.length))?diff:0;
+  const overdue=r2(Math.min(sum(overdueInv,o=>o.left)+extra+feeUnpaid,owed));
+  const next=upcoming.length?{due:upcoming[0].due,amount:r2(sum(upcoming.filter(o=>o.due===upcoming[0].due),o=>o.left)),days:diffDays(upcoming[0].due,t)}:null;
   let bucket='paid';
-  if(principal>0.009){const t=today();bucket=(!due||due<t)?'overdue':(due<=addDays(t,7)?'week':'later')}
-  else if(feeUnpaid>0.009)bucket='overdue';
-  return{total,paid,remaining:principal,discounts:discTotal,remainingWithTax:owed,tax:feeUnpaid,taxItems:[],bucket,due,feeAccrued:fee};
+  if(overdue>0.009)bucket='overdue';
+  else if(principal>0.009)bucket=(next&&next.due<=addDays(t,7))?'week':'later';
+  return{overdue,overdueInvoices:overdueInv,next,total,paid,remaining:principal,discounts:discTotal,remainingWithTax:owed,tax:feeUnpaid,taxItems:[],bucket,due,feeAccrued:fee};
 }
 function periodOf(st,d){
   const t=today(),now=new Date();
@@ -4564,18 +4589,23 @@ function invoiceHTML(cid,hid){
     '<div class="meta"><div><b>العميل:</b> '+e(c.name)+(c.phone?'<br><b>الهاتف:</b> <bdi>'+e(c.phone)+'</bdi>':'')+(c.region?'<br><b>المنطقة:</b> '+e(c.region):'')+'</div><div><b>تاريخ الإصدار:</b> '+e(today())+'</div></div>'+
     blocks+foot+'<div class="ft">شاكرين تعاملكم — '+e(co)+'</div></body></html>';
 }
+/* عارض داخل التطبيق: لا نفتح تبويباً جديداً لأن تطبيق الآيفون (PWA) لا يوفّر زر رجوع منه */
+function closeDocView(){
+  const v=byId('doc-view');if(v)v.remove();
+  document.body.classList.remove('doc-open');
+}
 function printHTMLDoc(html){
-  const w=window.open('','_blank');
-  if(w){
-    w.document.open();w.document.write(html);w.document.close();
-    setTimeout(()=>{try{w.focus();w.print()}catch(x){}},500);
-    return;
-  }
-  const f=document.createElement('iframe');
-  f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  document.body.appendChild(f);
-  const d=f.contentWindow.document;d.open();d.write(html);d.close();
-  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(x){toast('تعذر فتح نافذة الطباعة','err')}setTimeout(()=>f.remove(),4000)},500);
+  closeDocView();
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const css=Array.from(doc.querySelectorAll('style')).map(x=>x.textContent).join('').replace(/@media print\{body\{[^}]*\}\}/g,'').replace(/(^|\})body\{/g,'$1.doc{');
+  const v=document.createElement('div');v.id='doc-view';
+  v.innerHTML='<div class="dv-bar"><button type="button" class="btn-primary" data-dv="close">✕ إغلاق</button><button type="button" class="btn-ghost" data-dv="print">🖨️ طباعة / PDF</button></div><div class="dv-page"></div>';
+  const root=v.querySelector('.dv-page').attachShadow({mode:'open'});
+  root.innerHTML='<style>'+css+'.doc{direction:rtl;text-align:right;background:#fff;margin:0;padding:16px;line-height:1.6}table{table-layout:auto}</style><div class="doc">'+doc.body.innerHTML+'</div>';
+  v.querySelector('[data-dv="close"]').onclick=closeDocView;
+  v.querySelector('[data-dv="print"]').onclick=()=>{try{window.print()}catch(x){toast('الطباعة غير متاحة','err')}};
+  document.body.appendChild(v);
+  document.body.classList.add('doc-open');
 }
 function invoiceExportSheet(cid){
   const c=store.customers.find(x=>x.id===cid);if(!canViewCustomer(c))return;
@@ -6973,7 +7003,7 @@ function renderDistOps(){
   const disputedConfirmations = confirmations.filter(c => c.status === 'disputed');
   const customerBals = customers.map(c => ({c, b: custBal(store, c)}));
   const overdueCustomers = customerBals.filter(x => x.b.bucket === 'overdue');
-  const totalOverdue = sum(overdueCustomers, x => x.b.remaining);
+  const totalOverdue = sum(overdueCustomers, x => x.b.overdue);
 
   // ✅ 1. حساب الراتب والأهداف مسبقاً (قبل بناء الـ HTML)
   const sal = calcDistributorSalary(store, d);
@@ -7470,6 +7500,7 @@ function renderDistOpsTab(tab, data){
             };
             return map[x.b.bucket] || '—';
           }, cls:'nw'},
+          {h:'المتأخر', f:x => x.b.overdue > 0.009 ? '<b class="dn">' + fmt(x.b.overdue) + '</b>' : '—', cls:'nw'},
           {h:'المتبقي', f:x => '<b>' + fmt(x.b.remaining) + '</b>', cls:'nw'},
           {h:'', f:x => '<button class="mini" data-wa-cust="' + x.c.id + '">📱</button>', cls:'nw'}
         ], customerBals, 'dops_customers');
@@ -8347,7 +8378,7 @@ function renderCollections(){
   let rows=bals.filter(x=>f==='all'||x.b.bucket===f).slice();
   const bucketRank={overdue:0,week:1,later:2,paid:3};
   rows.sort((a,b)=>(bucketRank[a.b.bucket]??9)-(bucketRank[b.b.bucket]??9)||String(a.c.name).localeCompare(String(b.c.name),'ar'));
-  const overdueTotal=r2(sum(rows.filter(x=>x.b.bucket==='overdue'),x=>x.b.remainingWithTax));
+  const overdueTotal=r2(sum(rows,x=>x.b.overdue));
   const outstandingTotal=r2(sum(rows,x=>x.b.remainingWithTax));
   byId('kanban').innerHTML=
     '<div class="card" style="margin:0">'+
@@ -8365,13 +8396,13 @@ function renderCollections(){
     ):rows;
     const bucketName={overdue:'متأخر',week:'خلال 7 أيام',later:'لاحقاً',paid:'مسدد'};
     byId('col-table-wrap').innerHTML=table([
-      {h:'العميل',f:x=>'<button class="mini" data-cust="'+x.c.id+'" style="font-size:13px">'+escHtml(x.c.name)+'</button>'},
-      {h:'المندوب',f:x=>escHtml(dn(x.c.distributor_id)||'—')},
+      {h:'العميل / الموزع',f:x=>'<button class="mini" data-cust="'+x.c.id+'" style="font-size:13px">'+escHtml(x.c.name)+'</button>'+'<small class="muted" style="display:block;white-space:nowrap">الموزع: '+escHtml(x.c.distributor_id?dn(x.c.distributor_id):'بدون موزع')+'</small>'},
+      {h:'المتأخر',f:x=>x.b.overdue>0.009?'<b class="dn">'+fmt(x.b.overdue)+' '+cur()+'</b>':'—',cls:'nw'},
+      {h:'المتبقي الكلي',f:x=>'<b>'+fmt(x.b.remainingWithTax)+' '+cur()+'</b>',cls:'nw'},
       {h:'الحالة',f:x=>{const cls=x.b.bucket==='overdue'?'disc':(x.b.bucket==='paid'?'cash':'credit');return '<span class="tag '+cls+'">'+bucketName[x.b.bucket]+'</span>'}},
       {h:'تاريخ الاستحقاق',f:x=>escHtml(x.b.due||'—'),cls:'nw'},
       {h:'أصل الذمة',f:x=>fmt(x.b.total)+' '+cur(),cls:'nw'},
       {h:'غرامة التأخير',f:x=>x.b.tax>0?'<b class="warn">'+fmt(x.b.tax)+' '+cur()+'</b>':'—',cls:'nw'},
-      {h:'المطلوب',f:x=>'<b class="'+(x.b.remainingWithTax>0.009?'dn':'up')+'">'+fmt(x.b.remainingWithTax)+' '+cur()+'</b>',cls:'nw'},
       {h:'إجراءات',f:x=>'<div style="display:flex;gap:4px;flex-wrap:nowrap">'+
         (x.b.remainingWithTax>0.009?'<button class="mini" data-collect-customer="'+x.c.id+'">قبض</button>':'')+
         (isA()&&x.b.tax>0?'<button class="mini" data-waive-tax="'+x.c.id+'">إعفاء الضريبة</button>':'')+
@@ -8386,12 +8417,12 @@ function renderCollections(){
     renderCollectionTable();
   };
   byId('ledger').innerHTML=table([
-    {h:'العميل',f:x=>escHtml(x.c.name)},
+    {h:'العميل / الموزع',f:x=>escHtml(x.c.name)+'<small class="muted" style="display:block;white-space:nowrap">الموزع: '+escHtml(x.c.distributor_id?dn(x.c.distributor_id):'بدون موزع')+'</small>'},
     {h:'المنطقة',f:x=>escHtml(x.c.region||'—')},
-    {h:'المندوب',f:x=>escHtml(dn(x.c.distributor_id))},
     {h:'إجمالي',f:x=>fmt(x.b.total),cls:'nw'},
     {h:'رسوم/خصومات مضافة',f:x=>x.b.discounts>0?'<span class="dn">+'+fmt(x.b.discounts)+'</span>':'—',cls:'nw'},
     {h:'غرامة تأخير',f:x=>x.b.tax>0?'<b class="warn">'+fmt(x.b.tax)+'</b>':'—',cls:'nw'},
+    {h:'المتأخر',f:x=>x.b.overdue>0.009?'<b class="dn">'+fmt(x.b.overdue)+'</b>':'—',cls:'nw'},
     {h:'الإجمالي المطلوب',f:x=>'<b>'+fmt(x.b.remainingWithTax)+'</b>',cls:'nw'},
     {h:'',f:x=>'<button class="mini" data-invexp="'+x.c.id+'">📄 فاتورة</button>',cls:'nw'}
   ],rows,'ledger','لا حسابات');
@@ -8400,7 +8431,8 @@ function renderCollections(){
     {h:'العميل',f:r=>escHtml(cn(r.customer_id))},
     {h:'المبلغ',f:r=>money(r.amount),cls:'nw'},
     {h:'الطريقة',f:r=>CH_AR[r.channel]||r.channel},
-    {h:'المندوب',f:r=>escHtml(r.distributor_id?dn(r.distributor_id):'—')}
+    {h:'المندوب',f:r=>escHtml(r.distributor_id?dn(r.distributor_id):'—')},
+    {h:'للعميل',f:r=>'<button class="mini" data-paysend="'+r.id+'">إرسال</button>',cls:'nw'}
   ];
   if(isA())pcols.push({h:'إجراءات المدير',f:r=>'<div style="display:flex;gap:4px;flex-wrap:nowrap"><button class="mini" data-payedit="'+r.id+'">تعديل</button><button class="mini dng" data-paydel="'+r.id+'">حذف</button></div>',cls:'nw'});
   else if(canD())pcols.push({h:'',f:r=>'<button class="mini dng" data-paydel="'+r.id+'">حذف</button>',cls:'nw'});
@@ -8551,6 +8583,42 @@ document.addEventListener('click',e=>{
   if(!requirePerm('collections'))return;
   customerWhatsAppSheet(b.dataset.waCust);
 });
+/* تفاصيل رصيد العميل: المتأخر، ثم أقرب فاتورة قادمة، ثم الإجمالي */
+function custDueLines(bal){
+  const L=[];
+  if(bal.overdue>0.009){
+    L.push('المتأخر عليكم: '+fmt(bal.overdue)+' '+cur());
+    bal.overdueInvoices.forEach(o=>L.push('• فاتورة '+o.date+' — باقي '+fmt(o.left)+' '+cur()+' (استحقت '+o.due+')'));
+    if(bal.tax>0)L.push('• غرامة تأخير: '+fmt(bal.tax)+' '+cur());
+  }else L.push('لا توجد مبالغ متأخرة.');
+  if(bal.next){
+    const n=bal.next;
+    L.push('الفاتورة القادمة: '+fmt(n.amount)+' '+cur()+' — '+(n.days===0?'تستحق اليوم':'باقي '+n.days+' يوم على موعد تحصيلها')+' ('+n.due+')');
+  }
+  L.push('إجمالي المتبقي عليكم: '+fmt(bal.remainingWithTax)+' '+cur());
+  return L;
+}
+function paymentReceiptSheet(pid){
+  const p=visiblePayments().find(x=>x.id===pid);if(!p)return;
+  const c=store.customers.find(x=>x.id===p.customer_id);if(!canViewCustomer(c))return;
+  const text=[store.company.name,'سند قبض','العميل: '+c.name,'تاريخ السند: '+p.date,'المبلغ المستلم: '+fmt(p.amount)+' '+cur(),'الطريقة: '+(CH_AR[p.channel]||p.channel),'',
+    'رصيدكم حتى '+today()+':'].concat(custDueLines(custBal(store,c)),['','شاكرين تعاملكم — '+store.company.name]).join('\n');
+  const phone=String(c.phone||'').replace(/[^\d]/g,'');
+  openSheet('<h3>سند قبض — '+escHtml(c.name)+'</h3>'+
+    '<textarea class="rep" rows="14" id="pr-text" readonly></textarea>'+
+    '<div class="btnrow">'+
+      (phone?'<a class="btn-primary" style="text-align:center;text-decoration:none;display:block" target="_blank" href="https://wa.me/'+phone+'?text='+encodeURIComponent(text)+'">📱 إرسال واتساب</a>':'<span class="hint">لا يوجد رقم هاتف للعميل</span>')+
+      '<button class="btn-ghost" id="pr-copy" type="button">نسخ</button></div>'+
+    '<button class="btn-ghost btn-block" id="pr-close" type="button" style="margin-top:8px">إغلاق</button>');
+  byId('pr-text').value=text;
+  byId('pr-copy').onclick=()=>copyText(text);
+  byId('pr-close').onclick=closeSheet;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-paysend]');if(!b)return;
+  if(!requirePerm('collections'))return;
+  paymentReceiptSheet(b.dataset.paysend);
+});
 window.filterCollectionsTable = function() {
   const input = byId('col-search').value.toLowerCase();
   const rows = document.querySelectorAll('#col-body table tbody tr');
@@ -8573,9 +8641,7 @@ function customerWhatsAppSheet(cid){
   const lines=['السلام عليكم '+c.name+'،','نودّ تذكيركم بموعد سداد الفواتير المستحقة:',''];
   list.slice(-5).forEach(inv=>{lines.push('• فاتورة '+inv.date+' — '+fmt(inv.amount)+' '+cur())});
   lines.push('');
-  lines.push('المبلغ المتبقي: '+fmt(bal.remaining)+' '+cur());
-  if(bal.tax>0){lines.push('غرامة تأخير: '+fmt(bal.tax)+' '+cur());lines.push('الإجمالي المطلوب: '+fmt(bal.remainingWithTax)+' '+cur())}
-  if(bal.due)lines.push('تاريخ الاستحقاق: '+bal.due);
+  custDueLines(bal).forEach(l=>lines.push(l));
   lines.push('');
   lines.push('شاكرين تعاونكم — '+store.company.name);
   const text=lines.join('\n');
@@ -8755,7 +8821,7 @@ document.addEventListener('click',e=>{
 function collectionRequestSheet(did){
   if(!requirePerm('distributors','لطلب تحصيل'))return;
   const d=store.distributors.find(x=>x.id===did),s=dSummary(store,d);
-  const overdue=store.customers.filter(c=>c.distributor_id===did).map(c=>({c,b:custBal(store,c)})).filter(x=>x.b.remaining>0.009);
+  const overdue=store.customers.filter(c=>c.distributor_id===did).map(c=>({c,b:custBal(store,c)})).filter(x=>x.b.overdue>0.009);
   openSheet('<h3>طلب تحصيل من '+escHtml(d.name)+'</h3><div id="rq-form"></div>');
   mountForm(byId('rq-form'),'rq',[
     {k:'period',label:'الفترة',type:'radio',options:[['week','هذا الأسبوع'],['month','هذا الشهر']],value:'week'},
@@ -8764,13 +8830,13 @@ function collectionRequestSheet(did){
   ],{label:'إنشاء الرسالة',submit:async v=>{
     const per=v.period==='week'?'هذا الأسبوع':'هذا الشهر';
     const lines=['السلام عليكم '+d.name+'،','المطلوب تسليمه '+per+': '+fmt(v.amount)+' '+cur()+'.'];
-    if(overdue.length)lines.push('فواتير متأخرة: '+overdue.map(x=>x.c.name+' ('+fmt(x.b.remaining)+' '+cur()+')').join('، '));
+    if(overdue.length)lines.push('فواتير متأخرة: '+overdue.map(x=>x.c.name+' ('+fmt(x.b.overdue)+' '+cur()+')').join('، '));
     if(v.note)lines.push(v.note);
     lines.push('شكراً — '+store.company.name);
     const text=lines.join('\n');
     const row={id:uuid(),date:today(),kind:'collection',target_id:did,
       title:'طلب تحصيل — '+d.name,body:text,
-      items:overdue.map(x=>({customer_id:x.c.id,amount:x.b.remaining})),
+      items:overdue.map(x=>({customer_id:x.c.id,amount:x.b.overdue})),
       by:user.name,ts:Date.now(),done:false};
     const ok=await tryCommit(
       draft=>{draft.notices.unshift(row)},
@@ -9233,7 +9299,7 @@ function renderOverview(){
   const lowMat=S.materials.filter(m=>m.min_stock&&materialStock(S,m.id)<m.min_stock);
   const noCost=S.products.filter(p=>!p.cost);
   let al='';
-  if(overdue.length)al+='<div class="alert"><span class="badge red">ذمم عملاء متأخرة</span><p>'+escHtml(overdue.map(x=>x.c.name+' ('+fmt(x.b.remaining)+' '+cur()+')').join('، '))+'</p></div>';
+  if(overdue.length)al+='<div class="alert"><span class="badge red">ذمم عملاء متأخرة</span><p>'+escHtml(overdue.map(x=>x.c.name+' ('+fmt(x.b.overdue)+' '+cur()+')').join('، '))+'</p></div>';
   if(totalTax>0)al+='<div class="alert"><span class="badge">غرامة تأخير سداد</span><p>'+escHtml('الإجمالي: '+fmt(totalTax)+' '+cur())+'</p></div>';
   if(lateDist.length)al+='<div class="alert"><span class="badge red">تأخر موزعين</span><p>'+escHtml(lateDist.map(x=>x.d.name+' — '+fmt(x.s.bal)+' '+cur()).join('، '))+'</p></div>';
   if(lowStock.length)al+='<div class="alert"><span class="badge">مخزون منخفض</span><p>'+escHtml(lowStock.map(p=>p.name+' ('+fmt(stockWH(S,p.id))+')').join('، '))+'</p></div>';
@@ -10927,7 +10993,7 @@ function renderAnalytics() {
   const dead=stockRows.filter(x=>x.st0>0&&x.daily===0).sort((a,b)=>b.val-a.val).slice(0,6);
   // ---- الذمم
   const debt=S.customers.map(c=>({c,b:custBal(S,c)})).filter(x=>x.b.remaining>0.009).sort((a,b)=>b.b.remaining-a.b.remaining);
-  const outstanding=r2(sum(debt,x=>x.b.remaining)),overdueAmt=r2(sum(debt.filter(x=>x.b.bucket==='overdue'),x=>x.b.remaining));
+  const outstanding=r2(sum(debt,x=>x.b.remaining)),overdueAmt=r2(sum(debt,x=>x.b.overdue));
   const supOwe=r2(sum(S.suppliers.map(x=>Math.max(supplierBal(S,x),0)),v=>v));
 
   const kp=(l,v,sub,cls)=>'<div class="kpi"><div class="lb">'+l+'</div><div class="val">'+v+'</div><div class="sub '+(cls||'mut')+'">'+(sub||'&nbsp;')+'</div></div>';
@@ -12010,7 +12076,7 @@ async function autoNotify(){
       const b=custBal(store,c);
       if(b.bucket==='overdue'){
         (custByDist[c.distributor_id]=custByDist[c.distributor_id]||[]).push(
-          c.name+' ('+fmt(b.remaining)+' '+cur()+')'
+          c.name+' ('+fmt(b.overdue)+' '+cur()+')'
         );
       }
     });
@@ -12389,7 +12455,7 @@ function openBellSheet(){
   const otherAlerts=
     sec('مخزون منخفض',(a.lowStock||[]).map(p=>'<div class="lrow"><div>'+escHtml(p.name)+'<small>المتاح '+fmt(stockWH(store,p.id))+'</small></div></div>'))+
     sec('مواد خام منخفضة',(a.lowMat||[]).map(m=>'<div class="lrow"><div>'+escHtml(m.name)+'<small>المتاح '+fmt(materialStock(store,m.id))+'</small></div></div>'))+
-    sec('عملاء متأخرون',(a.overdue||[]).map(x=>'<div class="lrow"><div>'+escHtml(x.c.name)+'<small>'+fmt(x.b.remainingWithTax)+' '+cur()+(x.b.tax>0?' (منها غرامة '+fmt(x.b.tax)+')':'')+'</small></div></div>'))+
+    sec('عملاء متأخرون',(a.overdue||[]).map(x=>'<div class="lrow"><div>'+escHtml(x.c.name)+'<small>'+fmt(x.b.overdue)+' '+cur()+(x.b.tax>0?' (منها غرامة '+fmt(x.b.tax)+')':'')+'</small></div></div>'))+
     sec('موزعون متأخرون',(a.lateDist||[]).map(x=>'<div class="lrow"><div>'+escHtml(x.d.name)+'<small>'+fmt(x.s.bal)+' '+cur()+'</small></div></div>'))+
     sec('خصومات حديثة',(a.discounts||[]).map(d=>{
       const name=d.kind==='customer'?cn(d.ref_id):d.kind==='operator'?nm('operators',d.ref_id):dn(d.ref_id);
@@ -14431,8 +14497,8 @@ function overdueCustomers() {
   var out = [];
   (s.customers||[]).forEach(function(c){
     var b = safe(function(){ return m && m.custBal ? m.custBal(s, c) : null; }, null);
-    if (b && b.bucket === 'overdue' && b.remaining > 0.009) {
-      out.push({ c: c, remaining: b.remaining, due: b.due });
+    if (b && b.overdue > 0.009) {
+      out.push({ c: c, remaining: b.overdue, due: b.due });
     }
   });
   return out.sort(function(a,b){ return b.remaining - a.remaining; });
@@ -15547,6 +15613,7 @@ function buildRichContext() {
         المندوب: c.distributor_id ? dn(c.distributor_id) : 'بدون',
         المتبقي: r3(b.remaining + (b.tax || 0)),
         غرامة_التأخير: r3(b.tax || 0),
+        المتأخر: r3(b.overdue || 0),
         الحالة: b.bucket === 'overdue' ? 'متأخر' :
                 b.bucket === 'week' ? 'مستحق خلال أسبوع' :
                 b.bucket === 'later' ? 'لاحق' : 'مسدد',
