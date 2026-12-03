@@ -1827,9 +1827,12 @@ const visibleSales=()=>{
   if(isA())return rows;
   const d=currentDistributor();
   if(!d)return [];
-  return rows.filter(s=>s.distributor_id!=null
-    ? String(s.distributor_id)===String(d.id)
-    : (store.customers||[]).some(c=>String(c.id)===String(s.customer_id)&&String(c.distributor_id)===String(d.id)));
+  return rows.filter(s=>{
+    const customer=(store.customers||[]).find(c=>String(c.id)===String(s.customer_id));
+    return customer
+      ? String(customer.distributor_id)===String(d.id)
+      : String(s.distributor_id)===String(d.id);
+  });
 };
 const visiblePayments=()=>{
   const rows=(store&&store.payments)||[];
