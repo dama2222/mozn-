@@ -1006,13 +1006,13 @@ function lateFeeCalc(st,c,wFrom,wTo){
   const rate=(co.tax_monthly_rate!=null?Number(co.tax_monthly_rate):2)/30/100;
   if(!(rate>0))return 0;
   const DAY=x=>{const d=parseD(x);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5};
-  const invs=(st.sale_items_flat||[]).filter(x=>x.customer_id===c.id&&x.type==='credit');
+  const invs=(st.sale_items_flat||[]).filter(x=>String(x.customer_id)===String(c.id)&&x.type==='credit');
   if(!invs.length)return 0;
   const by={};
   invs.forEach(it=>{(by[it.header_id]=by[it.header_id]||{date:it.date,ts:it.ts||0,amount:0}).amount+=saleItemNet(it)});
   const heads=Object.values(by).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
   heads.forEach(h=>{h.remaining=r2(h.amount);h.due=DAY(addDays(h.date,(c.terms||14)+grace))});
-  const pays=(st.payments||[]).filter(p=>p.customer_id===c.id).map(p=>({d:DAY(p.date),a:r2(p.amount||0)})).sort((a,b)=>a.d-b.d);
+  const pays=(st.payments||[]).filter(p=>String(p.customer_id)===String(c.id)).map(p=>({d:DAY(p.date),a:r2(p.amount||0)})).sort((a,b)=>a.d-b.d);
   const todayDay=DAY(today());
   const allocationStart=Math.min(...heads.map(h=>DAY(h.date)));
   const tStart=wFrom?DAY(wFrom):Math.min(...heads.map(h=>h.due));
@@ -1040,13 +1040,13 @@ function lateFeeCalc(st,c,wFrom,wTo){
   return r2(Math.min(fee,principalTotal*maxPct/100));
 }
 function customerTaxWaiverTotal(st,c){
-  return r2(sum((st.tax_waivers||[]).filter(w=>w.customer_id===c.id&&w.active!==false),w=>Number(w.amount)||0));
+  return r2(sum((st.tax_waivers||[]).filter(w=>String(w.customer_id)===String(c.id)&&w.active!==false),w=>Number(w.amount)||0));
 }
 function custBal(st,c,_skipTax){
-  const invs=st.sale_items_flat.filter(s=>s.customer_id===c.id&&s.type==='credit').sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
+  const invs=st.sale_items_flat.filter(s=>String(s.customer_id)===String(c.id)&&s.type==='credit').sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
   const byHeader={};invs.forEach(it=>{(byHeader[it.header_id]=byHeader[it.header_id]||{date:it.date,items:[]}).items.push(it)});
   const heads=Object.values(byHeader).sort((a,b)=>a.date.localeCompare(b.date));
-  const total=sum(invs,saleItemNet),paid=sum(st.payments.filter(p=>p.customer_id===c.id),p=>p.amount);
+  const total=sum(invs,saleItemNet),paid=sum(st.payments.filter(p=>String(p.customer_id)===String(c.id)),p=>p.amount);
   const co=st.company||{};
   const grace=Math.max(Number(co.tax_grace_days!=null?co.tax_grace_days:7)||0,0);
   const rem=r2(total-paid);let left=paid,due=null;
