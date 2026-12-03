@@ -1876,7 +1876,7 @@ const LocalAdapter={
     s.withdrawal_confirmations=s.withdrawal_confirmations||[];
     s.bonus_rules=s.bonus_rules||[];
     s.bonus_awards=s.bonus_awards||[];
-    s.expenses=s.expenses||[];s.payroll=s.payroll||[];s.stock_adjustments=s.stock_adjustments||[];s.stock_transfers=s.stock_transfers||[];s.price_history=s.price_history||[];
+    s.expenses=s.expenses||[];s.payroll=s.payroll||[];s.stock_adjustments=s.stock_adjustments||[];s.stock_transfers=s.stock_transfers||[];s.price_history=s.price_history||[];s.routes=s.routes||[];
     s.tax_waivers=s.tax_waivers||[];
     s.treasury_accounts=s.treasury_accounts||[
       {id:'cash-main',name:'الصندوق النقدي',type:'cash',opening_balance:0,active:true},
@@ -2035,7 +2035,7 @@ const sb=window.supabase.createClient(url,key,{
         all('company'),listStaff(),all('materials'),all('products'),all('operators'),all('distributors'),all('customers'),all('suppliers'),all('shifts'),all('shift_items'),all('withdrawals'),
         all('sales'),all('sale_items'),all('purchases'),all('purchase_items'),all('payments'),all('remittances'),all('supplier_payments'),all('notices'),all('audit'),all('discounts')]);
       const group=(heads,items,fk)=>heads.map(h=>Object.assign({},h,{items:items.filter(i=>i[fk]===h.id)}));
-      const [attendance,checkins,dist_attendance,complaints,operator_payments,attendance_shifts,purchase_requests,push_subscriptions,scan_log,distributor_shifts,operator_shifts,withdrawal_confirmations,bonus_rules,bonus_awards,expenses,payroll,stock_adjustments,stock_transfers,price_history,treasury_accounts,treasury_transactions,tax_waivers]=await Promise.all([  
+      const [attendance,checkins,dist_attendance,complaints,operator_payments,attendance_shifts,purchase_requests,push_subscriptions,scan_log,distributor_shifts,operator_shifts,withdrawal_confirmations,bonus_rules,bonus_awards,expenses,payroll,stock_adjustments,stock_transfers,price_history,treasury_accounts,treasury_transactions,tax_waivers,routes]=await Promise.all([  
         safeAll('attendance'),safeAll('checkins'),loadDistAttendance(),
         safeAll('complaints'),safeAll('operator_payments'),safeAll('attendance_shifts'),
         safeAll('purchase_requests'),safeAll('push_subscriptions'),safeAll('scan_log'),
@@ -2044,7 +2044,7 @@ const sb=window.supabase.createClient(url,key,{
         safeAll('bonus_rules'),
         safeAll('bonus_awards'),
         safeAll('expenses'),safeAll('payroll'),safeAll('stock_adjustments'),safeAll('stock_transfers'),safeAll('price_history'),
-        safeAll('treasury_accounts'),safeAll('treasury_transactions'),safeAll('tax_waivers')
+        safeAll('treasury_accounts'),safeAll('treasury_transactions'),safeAll('tax_waivers'),safeAll('routes')
       ]);
       const s={
         company:company[0]||{id:1,name:'MUZN Operations',currency_symbol:'د.ك',currency_decimals:3,week_day:4,demo:false,tax_enabled:false,tax_grace_days:7,tax_monthly_rate:2,shift_early_threshold:5,shift_late_threshold:10},
@@ -2055,7 +2055,7 @@ const sb=window.supabase.createClient(url,key,{
         withdrawals,payments,remittances,supplier_payments,notices,audit,discounts,
         attendance,checkins,dist_attendance,complaints,operator_payments,attendance_shifts,
         purchase_requests,push_subscriptions,scan_log,distributor_shifts,operator_shifts,withdrawal_confirmations,bonus_rules,bonus_awards,expenses,payroll,stock_adjustments,stock_transfers,price_history,
-        tax_waivers,
+        tax_waivers,routes,
         treasury_accounts:treasury_accounts.length?treasury_accounts:[
           {id:'cash-main',name:'الصندوق النقدي',type:'cash',opening_balance:0,active:true},
           {id:'bank-main',name:'الحساب البنكي',type:'bank',opening_balance:0,active:true}
@@ -2079,7 +2079,7 @@ const sb=window.supabase.createClient(url,key,{
         'purchase_requests', 'scan_log', 'distributor_shifts', 'operator_shifts', 'withdrawal_confirmations',
         'bonus_rules', 'bonus_awards',
         'expenses', 'payroll', 'stock_adjustments', 'stock_transfers', 'price_history',
-        'treasury_accounts', 'treasury_transactions', 'tax_waivers'
+        'treasury_accounts', 'treasury_transactions', 'tax_waivers', 'routes'
       ];
       let syncTimer = null;
       tables.forEach(t => {
@@ -4235,7 +4235,7 @@ const SKEL={
   purchase_requests:'<h1>طلبات النواقص</h1><div id="pr-warn"></div><div class="card form-card"><h2>إنشاء طلب نواقص جديد</h2><div id="pr-head"></div><div id="pr-lines"></div><button class="btn-primary btn-block" id="pr-save">إرسال الطلب للمشتريات</button></div><div class="pills" id="pr-pills"></div><div id="pr-body"></div>',
   collections:'<h1>التحصيل والذمم</h1><div class="btnrow" style="margin-bottom:12px"><button class="btn-primary" id="recBtn">+ تسجيل سند قبض</button><button class="btn-ghost" id="col-add-prod">+ طلب إنتاج</button></div><div id="col-profit"></div><div class="pills" id="col-pills"></div><div class="kb" id="kanban"></div><div class="sec-head"><h2>سجل العملاء والذمم المدينة</h2></div><div id="ledger"></div><div class="card form-card" id="settle"><h2>تحصيل دفعة فورية</h2><div id="col-form"></div></div><div id="col-body"></div>',
   distributors:'<h1>الموزعون والتسليم</h1><div id="di-warn"></div><div id="di-stats"></div><div id="di-cards" style="margin-top:14px"></div><div class="card form-card" id="rcform"><h2>استلام مبلغ من موزع (إيصال)</h2><div id="di-form"></div></div><div id="di-body"></div>',
-  customers_map:'<h1>🗺️ خريطة العملاء</h1><div id="cm-stats"></div><div class="pills" id="cm-pills-d"></div><div class="pills" id="cm-pills-s" style="margin-top:0"></div><div id="cm-map" style="height:58vh;min-height:320px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--card)"></div><div id="cm-legend" class="muted" style="font-size:12.5px;margin:8px 0"></div><div id="cm-list"></div>',
+  customers_map:'<h1>🗺️ خريطة العملاء</h1><div class="pills" id="cm-modes"></div><div id="cm-stats"></div><div class="pills" id="cm-pills-d"></div><div class="pills" id="cm-pills-s" style="margin-top:0"></div><div id="cm-map" style="height:58vh;min-height:320px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--card)"></div><div id="cm-route" style="display:none"></div><div id="cm-legend" class="muted" style="font-size:12.5px;margin:8px 0"></div><div id="cm-list"></div>',
   attendance_log:'<h1>سجل الحضور والغياب</h1><div class="pills" id="att-pills"></div><div id="att-body"></div>',
   prices:'<h1>أسعار المنتجات</h1><div id="prices-search-wrap"></div><div id="prices-body"></div>',
   management:'<h1>الإدارة</h1><div id="mg-warn"></div><div class="card"><h2 style="margin-bottom:4px">بيانات الشركة والعملة والضريبة</h2><div id="mg-company"></div></div><div id="mg-body"></div><div class="card" style="margin-top:14px"><h2>🏆 جوائز وإنجازات الموظفين</h2><p class="muted">يرشّح النظام أصحاب أعلى النتائج، ويعتمد المدير منح الجائزة. تُعلن للموظفين وتظهر في الملف الشخصي.</p><div id="mg-achievements"></div></div><div class="card" style="margin-top:14px"><h2>الخصومات</h2><div id="mg-disc"></div></div><div class="card" style="margin-top:14px"><h2>🎁 قواعد البونص</h2><div id="mg-bonus-rules"></div></div><div class="card" style="margin-top:14px"><h2>🎁 المكافآت المحققة</h2><div id="mg-bonus-awards"></div></div>'
@@ -11517,13 +11517,10 @@ document.addEventListener('click',e=>{
 /* ═════════ 🗺️ خريطة العملاء (Google Maps عند وجود مفتاح، وإلا OpenStreetMap) ═════════ */
 const MAP_DEFAULT=[32.1167,20.0667];
 const _mapLibs={};
-const GM_DAILY_CAP=4;   /* أقصى عدد تحميلات Google لكل جهاز في اليوم */
-/* Google (مدفوعة بعد الحد المجاني) للمدير فقط وللخريطة الرئيسية فقط، وكل ما عداه OpenStreetMap المجانية */
+/* Google إذا وُجد المفتاح، وإلا OpenStreetMap. التوفير بإعادة استخدام نسخة الخريطة (تحميل واحد لكل جلسة) */
 function mapKindFor(opts){
   const key=(store&&store.company&&store.company.gmaps_key)||'';
-  if(!key||(opts&&opts.provider==='osm')||!isA())return 'leaflet';
-  try{const k='mzn_gm_'+today(),n=+(localStorage.getItem(k)||0);if(n>=GM_DAILY_CAP)return 'leaflet';localStorage.setItem(k,String(n+1))}catch(e){}
-  return 'google';
+  return (key&&!(opts&&opts.provider==='osm'))?'google':'leaflet';
 }
 function loadMapLib(kind){
   kind=kind||'leaflet';
@@ -11561,50 +11558,71 @@ async function createMapView(el,opts){
   MuznLoader.show('جاري تحميل الخريطة…',0);
   try{kind=await loadMapLib(mapKindFor(opts))}finally{MuznLoader.hide()}
   const c=opts.center||MAP_DEFAULT,z=opts.zoom||12;
-  const api={kind,pins:[]};
+  const api={kind,pins:[],lines:[]};
   if(kind==='google'){
     const map=new google.maps.Map(el,{center:{lat:c[0],lng:c[1]},zoom:z,mapTypeControl:false,streetViewControl:false,gestureHandling:'greedy'});
-    const iw=new google.maps.InfoWindow();
+    const iw=new google.maps.InfoWindow();let clickL=null;
     api.addPin=(lat,lng,o)=>{
       o=o||{};
-      const m=new google.maps.Marker({position:{lat,lng},map,draggable:!!o.draggable,title:o.title||'',icon:{path:google.maps.SymbolPath.CIRCLE,scale:9,fillColor:o.color||'#e53935',fillOpacity:1,strokeColor:'#ffffff',strokeWeight:2}});
+      const m=new google.maps.Marker({position:{lat,lng},map,draggable:!!o.draggable,title:o.title||'',
+        label:o.label!=null?{text:String(o.label),color:'#ffffff',fontSize:'12px',fontWeight:'700'}:undefined,
+        icon:{path:google.maps.SymbolPath.CIRCLE,scale:o.label!=null?13:9,fillColor:o.color||'#e53935',fillOpacity:1,strokeColor:'#ffffff',strokeWeight:2}});
       if(o.html)m.addListener('click',()=>{iw.setContent(o.html);iw.open({map,anchor:m})});
       if(o.onDrag)m.addListener('dragend',e=>o.onDrag(e.latLng.lat(),e.latLng.lng()));
       api.pins.push(m);
       return {move:(a,b)=>m.setPosition({lat:a,lng:b}),remove:()=>m.setMap(null)};
     };
-    api.clear=()=>{api.pins.forEach(m=>m.setMap(null));api.pins=[]};
+    api.addLine=(pts,o)=>{o=o||{};const pl=new google.maps.Polyline({path:pts.map(q=>({lat:q[0],lng:q[1]})),map,strokeColor:o.color||'#3b82f6',strokeOpacity:.9,strokeWeight:4,
+      icons:[{icon:{path:google.maps.SymbolPath.FORWARD_CLOSED_ARROW,scale:2.6,strokeColor:o.color||'#3b82f6',fillOpacity:1},offset:'50%',repeat:'90px'}]});api.lines.push(pl);return pl};
+    api.clear=()=>{api.pins.forEach(m=>m.setMap(null));api.pins=[];api.lines.forEach(l=>l.setMap(null));api.lines=[]};
     api.setView=(lat,lng,zoom)=>{map.setCenter({lat,lng});if(zoom)map.setZoom(zoom)};
+    api.getView=()=>{const q=map.getCenter();return q?{lat:q.lat(),lng:q.lng(),zoom:map.getZoom()}:null};
+    api.onMove=cb=>map.addListener('idle',cb);
     api.fit=pts=>{
       if(!pts.length)return;
       if(pts.length===1){api.setView(pts[0][0],pts[0][1],15);return}
       const b=new google.maps.LatLngBounds();pts.forEach(q=>b.extend({lat:q[0],lng:q[1]}));map.fitBounds(b,40);
     };
-    api.onClick=cb=>map.addListener('click',e=>cb(e.latLng.lat(),e.latLng.lng()));
+    api.onClick=cb=>{if(clickL)google.maps.event.removeListener(clickL);clickL=map.addListener('click',e=>cb(e.latLng.lat(),e.latLng.lng()))};
+    api.reset=()=>{api.clear();if(clickL){google.maps.event.removeListener(clickL);clickL=null};iw.close()};
     api.resize=()=>google.maps.event.trigger(map,'resize');
   }else{
     const map=L.map(el).setView(c,z);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
     api.addPin=(lat,lng,o)=>{
-      o=o||{};
-      const icon=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:'+(o.color||'#e53935')+';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)"></div>',iconSize:[18,18],iconAnchor:[9,9]});
+      o=o||{};const big=o.label!=null,sz=big?28:18;
+      const icon=L.divIcon({className:'',html:'<div style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:'+(o.color||'#e53935')+';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);color:#fff;font:700 12px/'+(sz-4)+'px sans-serif;text-align:center">'+(big?String(o.label):'')+'</div>',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]});
       const m=L.marker([lat,lng],{icon,draggable:!!o.draggable,title:o.title||''}).addTo(map);
       if(o.html)m.bindPopup(o.html);
       if(o.onDrag)m.on('dragend',()=>{const q=m.getLatLng();o.onDrag(q.lat,q.lng)});
       api.pins.push(m);
       return {move:(a,b)=>m.setLatLng([a,b]),remove:()=>map.removeLayer(m)};
     };
-    api.clear=()=>{api.pins.forEach(m=>map.removeLayer(m));api.pins=[]};
+    api.addLine=(pts,o)=>{o=o||{};const pl=L.polyline(pts,{color:o.color||'#3b82f6',weight:4,opacity:.9}).addTo(map);api.lines.push(pl);return pl};
+    api.clear=()=>{api.pins.forEach(m=>map.removeLayer(m));api.pins=[];api.lines.forEach(l=>map.removeLayer(l));api.lines=[]};
     api.setView=(lat,lng,zoom)=>map.setView([lat,lng],zoom||map.getZoom());
+    api.getView=()=>{const q=map.getCenter();return {lat:q.lat,lng:q.lng,zoom:map.getZoom()}};
+    api.onMove=cb=>map.on('moveend',cb);
     api.fit=pts=>{
       if(!pts.length)return;
       if(pts.length===1){api.setView(pts[0][0],pts[0][1],15);return}
       map.fitBounds(pts,{padding:[40,40],maxZoom:16});
     };
-    api.onClick=cb=>map.on('click',e=>cb(e.latlng.lat,e.latlng.lng));
+    api.onClick=cb=>{map.off('click');map.on('click',e=>cb(e.latlng.lat,e.latlng.lng))};
+    api.reset=()=>{api.clear();map.off('click');map.closePopup()};
     api.resize=()=>map.invalidateSize();
   }
   return api;
+}
+/* خريطة اختيار الموقع: نسخة واحدة تُعاد استخدامها في كل مرة (تحميل Google واحد فقط لكل جلسة) */
+let _pickMap=null,_pickHost=null;
+async function acquirePickerMap(el,opts){
+  if(_pickMap&&_pickHost){
+    el.appendChild(_pickHost);_pickMap.reset();_pickMap.resize();_pickMap.setView(opts.center[0],opts.center[1],opts.zoom);return _pickMap;
+  }
+  _pickHost=document.createElement('div');_pickHost.style.cssText='width:100%;height:100%';el.appendChild(_pickHost);
+  try{_pickMap=await createMapView(_pickHost,opts)}catch(e){_pickMap=null;_pickHost=null;throw e}
+  return _pickMap;
 }
 /* محدّد الموقع داخل نموذج العميل: موقعي الحالي أو دبوس على الخريطة. يعيد كائناً فيه lat/lng. */
 function mountLocPicker(host,init){
@@ -11642,7 +11660,7 @@ function mountLocPicker(host,init){
     if(mv){mv.resize();return}
     try{
       const start=st.lat!=null?[st.lat,st.lng]:MAP_DEFAULT;
-      mv=await createMapView(q('[data-loc-el]'),{center:start,zoom:st.lat!=null?16:12,provider:'osm'});
+      mv=await acquirePickerMap(q('[data-loc-el]'),{center:start,zoom:st.lat!=null?16:12});
       if(st.lat!=null)pin=mv.addPin(st.lat,st.lng,{draggable:true,color:'#e53935',onDrag:(a,b)=>setLoc(a,b,true)});
       mv.onClick((a,b)=>setLoc(a,b,true));
       if(st.lat==null){try{const g=await getGps();mv.setView(g[0],g[1],15)}catch(e){}}
@@ -11656,7 +11674,7 @@ function custPinHtml(c){
     (c.has_stand?'🟢 لديه ستاند من الشركة':'⚪ بدون ستاند')+
     (c.phone?'<br><a href="tel:'+e(c.phone)+'">📞 '+e(c.phone)+'</a>':'')+
     '<br><a target="_blank" rel="noopener" href="'+gmapsDir(c.lat,c.lng)+'">🧭 الاتجاهات في Google Maps</a>'+
-    '<br><a href="#" onclick="customerLocSheet(\''+e(c.id)+'\');return false">✏️ تعديل الموقع / الستاند</a></div>';
+    '<br><a href="#" data-cm-loc="'+e(c.id)+'">✏️ تعديل الموقع / الستاند</a></div>';
 }
 function customerLocSheet(cid){
   const c=(store.customers||[]).find(x=>String(x.id)===String(cid));
@@ -11683,16 +11701,151 @@ function customerLocSheet(cid){
   }});
   loc=mountLocPicker(byId('cl-form'),c);
 }
-const cmState={dist:'',stand:'',refit:true,fitDone:false};
-let cmMap=null,cmBusy=false;
+const cmState={dist:'',stand:'',refit:true,fitDone:false,mode:'customers',sig:'',view:null,hidden:false};
+const rtState={date:null,dist:''};
+let cmMap=null,cmBusy=false,cmRO=null;
+const hasLoc=c=>!!c&&c.lat!=null&&c.lng!=null&&isFinite(c.lat)&&isFinite(c.lng);
+function hav(a,b){const R=6371,t=x=>x*Math.PI/180,dLa=t(b[0]-a[0]),dLo=t(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const rtNorm=x=>String(x||'').replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').toLowerCase().trim();
+function rtDate(){return rtState.date||(rtState.date=today())}
+function rtDistId(){if(isA())return rtState.dist||((store.distributors||[])[0]||{}).id||'';const d=currentDistributor();return d?d.id:''}
+function rtRoute(){const did=rtDistId();return (store.routes||[]).find(r=>String(r.distributor_id)===String(did)&&r.date===rtDate())||null}
+function rtStops(){const r=rtRoute();return r&&Array.isArray(r.stops)?r.stops:[]}
+function rtCustomer(cid){return (store.customers||[]).find(c=>String(c.id)===String(cid))}
+function rtShiftDate(n){const d=new Date(rtDate()+'T12:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+async function rtSave(stops,msg){
+  const did=rtDistId(),date=rtDate();
+  if(!did){toast('لا يوجد موزع مرتبط بحسابك','err');return false}
+  const ex=rtRoute(),ts=Date.now(),row=ex?null:{id:uuid(),date,distributor_id:did,stops,note:'',by:user.name,ts};
+  const ok=await tryCommit(d=>{
+    d.routes=d.routes||[];
+    const x=ex?d.routes.find(r=>r.id===ex.id):null;
+    if(x){x.stops=stops;x.ts=ts;x.by=user.name}else d.routes=[row].concat(d.routes);
+  },async()=>{
+    if(ex)await adapter.updateSimple('routes',ex.id,{stops:stops,ts:ts,by:user.name});
+    else await adapter.saveSimple('routes',row);
+  },{rerender:['customers_map']});
+  if(ok&&msg)toast(msg,'ok');
+  return ok;
+}
+function rtNavUrl(list){
+  const pts=list.filter(hasLoc).slice(0,10);if(!pts.length)return '';
+  const dest=pts[pts.length-1],wps=pts.slice(0,-1);
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+dest.lat+','+dest.lng+(wps.length?'&waypoints='+encodeURIComponent(wps.map(c=>c.lat+','+c.lng).join('|')):'');
+}
+function rtPinHtml(x){
+  const c=x.c,e=escHtml;
+  return '<div style="direction:rtl;min-width:170px;color:#111;font-family:inherit"><b>'+(x.i+1)+'. '+e(c.name)+'</b><br><small>'+(x.s.done?'✅ تمت الزيارة':'⏳ لم تتم الزيارة')+(c.region?' · '+e(c.region):'')+'</small>'+
+    (c.phone?'<br><a href="tel:'+e(c.phone)+'">📞 '+e(c.phone)+'</a>':'')+
+    '<br><a target="_blank" rel="noopener" href="'+gmapsDir(c.lat,c.lng)+'">🧭 الاتجاهات</a>'+
+    '<br><a href="#" data-rt="tog" data-c="'+e(c.id)+'">'+(x.s.done?'↩️ تراجع عن الزيارة':'✅ تمت الزيارة')+'</a></div>';
+}
+function rtModel(){return {did:rtDistId(),items:rtStops().map((s,i)=>({s,i,c:rtCustomer(s.c)}))}}
+function rtPanel(m){
+  const box=byId('cm-route');if(!box)return;
+  const e=escHtml,items=m.items;
+  if(!m.did){box.innerHTML='<div class="notice" style="margin:12px 0">'+(isA()?'لا يوجد موزعون بعد':'حسابك غير مرتبط بموزع — اطلب من المدير ربطه')+'</div>';return}
+  const located=items.filter(x=>x.c&&hasLoc(x.c)),done=items.filter(x=>x.s.done).length;
+  let km=0;for(let k=1;k<located.length;k++)km+=hav([Number(located[k-1].c.lat),Number(located[k-1].c.lng)],[Number(located[k].c.lat),Number(located[k].c.lng)]);
+  const pending=items.filter(x=>!x.s.done&&x.c&&hasLoc(x.c)).map(x=>x.c),nav=rtNavUrl(pending);
+  const btn=(a,t,c,cls)=>'<button type="button" class="mini'+(cls?' '+cls:'')+'" data-rt="'+a+'"'+(c?' data-c="'+e(c)+'"':'')+'>'+t+'</button>';
+  box.innerHTML=
+    '<div class="card" style="margin:10px 0">'+
+      '<div class="btnrow" style="align-items:center;gap:6px;flex-wrap:wrap">'+
+        btn('prev','▶')+'<input type="date" class="in" id="rt-date" value="'+e(rtDate())+'" style="max-width:170px">'+btn('next','◀')+btn('today','اليوم')+
+      '</div>'+
+      (isA()?'<label class="fl" for="rt-dist" style="margin-top:10px">الموزع</label><select class="in" id="rt-dist">'+(store.distributors||[]).map(d=>'<option value="'+e(d.id)+'"'+(String(d.id)===String(m.did)?' selected':'')+'>'+e(d.name)+'</option>').join('')+'</select>':'')+
+      '<div class="stats" style="margin:12px 0 6px"><div class="stat"><span>المحطات</span><b>'+items.length+'</b></div><div class="stat"><span>تمت زيارتها</span><b>'+done+'</b></div><div class="stat"><span>المسافة التقريبية</span><b>'+(located.length>1?(Math.round(km*10)/10)+' كم':'—')+'</b></div></div>'+
+      '<div class="btnrow" style="gap:6px;flex-wrap:wrap">'+
+        '<button type="button" class="btn-primary" data-rt="add">+ إضافة عملاء</button>'+
+        (items.length>1?'<button type="button" class="btn-ghost" data-rt="opt">🔀 ترتيب بالأقرب</button>':'')+
+        '<button type="button" class="btn-ghost" data-rt="copy">📋 نسخ آخر خط سير</button>'+
+        (nav?'<a class="btn-ghost" target="_blank" rel="noopener" href="'+nav+'" style="text-decoration:none;display:inline-block">🧭 ابدأ الملاحة ('+Math.min(pending.length,10)+')</a>':'')+
+        (items.length?'<button type="button" class="btn-ghost" data-rt="clear">🗑️ مسح الخط</button>':'')+
+      '</div>'+
+      (pending.length>10?'<div class="muted" style="font-size:12px;margin-top:6px">الملاحة تأخذ أول 10 محطات متبقية فقط (حد Google Maps) — أنهِها ثم ابدأ من جديد.</div>':'')+
+    '</div>'+
+    (items.length?items.map(x=>{
+      const c=x.c,loc=c&&hasLoc(c);
+      return '<div class="card" style="margin:8px 0;display:flex;gap:10px;align-items:center'+(x.s.done?';opacity:.7':'')+'">'+
+        '<div style="min-width:32px;height:32px;border-radius:50%;background:'+(x.s.done?'#16a34a':'#f59e0b')+';color:#fff;display:grid;place-items:center;font-weight:800">'+(x.i+1)+'</div>'+
+        '<div style="flex:1;min-width:0"><b>'+(c?e(c.name):'— عميل محذوف')+'</b><div class="muted" style="font-size:12.5px">'+
+          (c&&c.region?e(c.region)+' · ':'')+(c&&c.phone?e(c.phone)+' · ':'')+(loc?'📍':'⚠️ بدون موقع')+(x.s.done&&x.s.at?' · ✅ '+new Date(x.s.at).toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'}):'')+'</div></div>'+
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:150px">'+
+          btn('tog',x.s.done?'↩️':'✅',x.s.c)+btn('up','⬆️',x.s.c)+btn('down','⬇️',x.s.c)+(loc?btn('focus','📍',x.s.c)+'<a class="mini" target="_blank" rel="noopener" href="'+gmapsDir(c.lat,c.lng)+'" style="text-decoration:none">🧭</a>':'')+btn('del','🗑️',x.s.c,'dng')+
+        '</div></div>'}).join(''):'<div class="notice" style="margin:12px 0">لا توجد محطات في هذا اليوم — اضغط «إضافة عملاء» أو «نسخ آخر خط سير».</div>');
+}
+async function rtAction(act,cid){
+  const st=rtStops().slice(),idx=st.findIndex(s=>String(s.c)===String(cid));
+  switch(act){
+    case 'prev':rtState.date=rtShiftDate(-1);cmState.sig='';cmState.refit=true;return renderCustomersMap();
+    case 'next':rtState.date=rtShiftDate(1);cmState.sig='';cmState.refit=true;return renderCustomersMap();
+    case 'today':rtState.date=today();cmState.sig='';cmState.refit=true;return renderCustomersMap();
+    case 'add':return rtAddSheet();
+    case 'copy':return rtCopyPrev();
+    case 'opt':return rtOptimize();
+    case 'clear':return confirmSheet('مسح كل محطات هذا اليوم؟','مسح',()=>rtSave([],'تم مسح الخط'));
+    case 'tog':if(idx<0)return;st[idx]=Object.assign({},st[idx],{done:!st[idx].done,at:!st[idx].done?Date.now():null});return rtSave(st,st[idx].done?'✅ سُجّلت الزيارة':null);
+    case 'up':if(idx>0){const t=st[idx];st[idx]=st[idx-1];st[idx-1]=t;return rtSave(st)}return;
+    case 'down':if(idx>=0&&idx<st.length-1){const t=st[idx];st[idx]=st[idx+1];st[idx+1]=t;return rtSave(st)}return;
+    case 'del':if(idx<0)return;st.splice(idx,1);return rtSave(st);
+    case 'focus':{const c=rtCustomer(cid);if(cmMap&&hasLoc(c))cmMap.setView(Number(c.lat),Number(c.lng),16);return}
+  }
+}
+function rtAddSheet(){
+  const did=rtDistId();if(!did)return toast('لا يوجد موزع','err');
+  const have=new Set(rtStops().map(s=>String(s.c)));
+  const list=(store.customers||[]).filter(c=>String(c.distributor_id)===String(did)&&!have.has(String(c.id))).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ar'));
+  if(!list.length)return toast('كل عملاء هذا الموزع مضافون أو لا يوجد عملاء','err');
+  openSheet('<h3>إضافة عملاء لخط السير</h3><input class="in" id="rt-q" placeholder="ابحث بالاسم…" autocomplete="off"><div id="rt-pick" style="max-height:48vh;overflow:auto;margin:10px 0">'+
+    list.map(c=>'<label class="kv" data-n="'+escHtml(rtNorm(c.name+' '+(c.region||'')))+'" style="cursor:pointer;gap:10px"><span style="flex:1">'+escHtml(c.name)+(c.region?' · '+escHtml(c.region):'')+(hasLoc(c)?' 📍':' ⚠️')+'</span><input type="checkbox" data-rt-chk="'+escHtml(c.id)+'" style="width:20px;height:20px"></label>').join('')+
+    '</div><button type="button" class="btn-primary btn-block" id="rt-pick-ok">إضافة المحددين</button>');
+  const q=byId('rt-q'),pick=byId('rt-pick');
+  q.oninput=()=>{const t=rtNorm(q.value);pick.querySelectorAll('label').forEach(l=>{l.style.display=!t||l.getAttribute('data-n').indexOf(t)>=0?'':'none'})};
+  byId('rt-pick-ok').onclick=async()=>{
+    const ids=[...pick.querySelectorAll('[data-rt-chk]:checked')].map(i=>i.getAttribute('data-rt-chk'));
+    if(!ids.length)return toast('اختر عميلاً واحداً على الأقل','err');
+    const ok=await rtSave(rtStops().concat(ids.map(c=>({c,done:false,at:null}))),'أُضيف '+ids.length+' إلى خط السير');
+    if(ok)closeSheet();
+  };
+}
+function rtCopyPrev(){
+  const did=rtDistId(),date=rtDate();
+  const prev=(store.routes||[]).filter(r=>String(r.distributor_id)===String(did)&&r.date<date&&(r.stops||[]).length).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
+  if(!prev)return toast('لا يوجد خط سير سابق لنسخه','err');
+  const go=()=>rtSave(prev.stops.map(s=>({c:s.c,done:false,at:null})),'نُسخ خط يوم '+prev.date);
+  if(rtStops().length)confirmSheet('استبدال خط هذا اليوم بخط يوم '+prev.date+'؟','استبدال',go);else go();
+}
+async function rtOptimize(){
+  const items=rtStops().map(s=>({s,c:rtCustomer(s.c)}));
+  if(items.length<2)return toast('أضف عميلين على الأقل','err');
+  let start=null;try{start=await getGps()}catch(e){}
+  const loc=items.filter(x=>x.c&&hasLoc(x.c)),noloc=items.filter(x=>!(x.c&&hasLoc(x.c)));
+  const done=loc.filter(x=>x.s.done),pool=loc.filter(x=>!x.s.done),out=[];
+  const pt=x=>[Number(x.c.lat),Number(x.c.lng)];
+  let cur=start||(done.length?pt(done[done.length-1]):null);
+  if(!cur&&pool.length){const f=pool.shift();out.push(f);cur=pt(f)}
+  while(pool.length){let bi=0,bd=Infinity;pool.forEach((x,i)=>{const d=hav(cur,pt(x));if(d<bd){bd=d;bi=i}});const n=pool.splice(bi,1)[0];out.push(n);cur=pt(n)}
+  return rtSave(done.concat(out,noloc).map(x=>x.s),start?'رُتّبت المحطات من موقعك الحالي':'رُتّبت المحطات بالأقرب فالأقرب');
+}
 function mountCustomersMap(){
   const v=byId('v-customers_map');if(!v)return;
   v.addEventListener('click',ev=>{
+    const an=ev.target.closest('a[href="#"]');if(an)ev.preventDefault();
+    const m=ev.target.closest('[data-cm-m]');
+    if(m){cmState.mode=m.getAttribute('data-cm-m');cmState.sig='';cmState.refit=true;renderCustomersMap();return}
+    const r=ev.target.closest('[data-rt]');
+    if(r){Promise.resolve(rtAction(r.getAttribute('data-rt'),r.getAttribute('data-c'))).catch(e=>{console.error('[route]',e);toast('تعذر تنفيذ العملية','err')});return}
     const t=ev.target.closest('[data-cm-d],[data-cm-s],[data-cm-loc]');if(!t)return;
     if(t.hasAttribute('data-cm-d')){cmState.dist=t.getAttribute('data-cm-d');cmState.refit=true}
     else if(t.hasAttribute('data-cm-s')){cmState.stand=t.getAttribute('data-cm-s');cmState.refit=true}
     else if(t.hasAttribute('data-cm-loc')){customerLocSheet(t.getAttribute('data-cm-loc'));return}
     renderCustomersMap();
+  });
+  v.addEventListener('change',ev=>{
+    const t=ev.target;
+    if(t.id==='rt-date'){rtState.date=t.value||today();cmState.sig='';cmState.refit=true;renderCustomersMap()}
+    else if(t.id==='rt-dist'){rtState.dist=t.value;cmState.sig='';cmState.refit=true;renderCustomersMap()}
   });
 }
 function renderCustomersMap(){
@@ -11711,25 +11864,58 @@ function renderCustomersMap(){
   const st=byId('cm-stats');
   if(st)st.innerHTML='<div class="stats" style="margin-bottom:10px"><div class="stat"><span>العملاء</span><b>'+rows.length+'</b></div><div class="stat"><span>على الخريطة</span><b>'+withLoc.length+'</b></div><div class="stat"><span>لديهم ستاند</span><b>'+rows.filter(c=>c.has_stand).length+'</b></div></div>';
   const lg=byId('cm-legend');
-  if(lg)lg.innerHTML='🟢 لديه ستاند &nbsp; 🟠 بدون ستاند'+(store.company&&store.company.gmaps_key?(isA()?' &nbsp;·&nbsp; خريطة Google (للمدير فقط لتوفير الاستهلاك)':' &nbsp;·&nbsp; الخريطة: OpenStreetMap'):' &nbsp;·&nbsp; الخريطة: OpenStreetMap'+(isA()?' (أضف مفتاح Google Maps من الإدارة لعرض خرائط قوقل)':''));
+  if(lg)lg.innerHTML='🟢 لديه ستاند &nbsp; 🟠 بدون ستاند'+(store.company&&store.company.gmaps_key?' &nbsp;·&nbsp; خريطة Google':' &nbsp;·&nbsp; الخريطة: OpenStreetMap'+(isA()?' (أضف مفتاح Google Maps من الإدارة لعرض خرائط قوقل)':''));
   const ls=byId('cm-list');
   if(ls)ls.innerHTML=noLoc.length?('<div class="card"><h2 style="margin-bottom:6px">عملاء بدون موقع ('+noLoc.length+')</h2>'+noLoc.map(c=>'<div class="kv"><span>'+escHtml(c.name)+(isA()&&c.distributor_id?' · '+escHtml(dn(c.distributor_id)):'')+'</span><button class="btn-ghost sm" data-cm-loc="'+escHtml(c.id)+'">📍 تحديد الموقع</button></div>').join('')+'</div>'):'';
+  const isRoute=cmState.mode==='route';
+  ['cm-stats','cm-pills-d','cm-pills-s','cm-list'].forEach(id=>{const el=byId(id);if(!el)return;el.style.display=isRoute?'none':((id==='cm-pills-d'&&!isA())?'none':'')});
+  const rb=byId('cm-route');if(rb)rb.style.display=isRoute?'':'none';
+  const mdEl=byId('cm-modes');
+  if(mdEl)mdEl.innerHTML=[['customers','🗺️ العملاء'],['route','🧭 خط السير']].map(x=>'<button class="pill'+(cmState.mode===x[0]?' on':'')+'" data-cm-m="'+x[0]+'">'+x[1]+'</button>').join('');
+  const model=isRoute?rtModel():null;
+  if(isRoute)rtPanel(model);
   if(ui.tab!=='customers_map')return;
   if(cmBusy)return;
+  const sig=isRoute
+    ?('R|'+model.did+'|'+rtDate()+'|'+model.items.map(x=>x.s.c+':'+(x.s.done?1:0)+':'+(x.c?x.c.lat+','+x.c.lng:'')).join(';'))
+    :('C|'+cmState.dist+'|'+cmState.stand+'|'+withLoc.map(c=>c.id+':'+c.lat+','+c.lng+':'+(c.has_stand?1:0)+':'+c.name).join(';'));
+  /* لا نعيد رسم الخريطة إن لم يتغير شيء (الخروج والدخول من التبويب لا يعيد تحميلها) */
+  if(cmMap&&host.firstChild&&sig===cmState.sig&&!cmState.refit)return;
   cmBusy=true;
   (async()=>{
     try{
-      if(!cmMap||!host.firstChild){host.innerHTML='';cmMap=await createMapView(host,{center:MAP_DEFAULT,zoom:11});cmState.fitDone=false}
-      cmMap.resize();
+      if(!cmMap||!host.firstChild){
+        host.innerHTML='';cmMap=await createMapView(host,{center:MAP_DEFAULT,zoom:11});cmState.fitDone=false;cmState.hidden=false;
+        cmMap.onMove(()=>{if(host.clientWidth>0)cmState.view=cmMap.getView()});
+        if(window.ResizeObserver){
+          if(cmRO)cmRO.disconnect();
+          cmRO=new ResizeObserver(()=>{
+            const w=host.clientWidth;
+            if(w===0){cmState.hidden=true;return}
+            if(cmState.hidden){cmState.hidden=false;const v=cmState.view;cmMap.resize();if(v)cmMap.setView(v.lat,v.lng,v.zoom)}
+          });
+          cmRO.observe(host);
+        }
+      }
       cmMap.clear();
       const pts=[];
-      withLoc.forEach(c=>{
-        const lat=Number(c.lat),lng=Number(c.lng);pts.push([lat,lng]);
-        cmMap.addPin(lat,lng,{title:c.name,color:c.has_stand?'#16a34a':'#f59e0b',html:custPinHtml(c)});
-      });
+      if(isRoute){
+        model.items.forEach(x=>{
+          if(!x.c||!hasLoc(x.c))return;
+          const lat=Number(x.c.lat),lng=Number(x.c.lng);pts.push([lat,lng]);
+          cmMap.addPin(lat,lng,{label:x.i+1,title:x.c.name,color:x.s.done?'#16a34a':'#f59e0b',html:rtPinHtml(x)});
+        });
+        if(pts.length>1)cmMap.addLine(pts,{color:'#3b82f6'});
+      }else{
+        withLoc.forEach(c=>{
+          const lat=Number(c.lat),lng=Number(c.lng);pts.push([lat,lng]);
+          cmMap.addPin(lat,lng,{title:c.name,color:c.has_stand?'#16a34a':'#f59e0b',html:custPinHtml(c)});
+        });
+      }
+      cmState.sig=sig;
       if(cmState.refit||!cmState.fitDone){cmMap.fit(pts);cmState.refit=false;cmState.fitDone=true}
     }catch(e){
-      console.error(e);cmMap=null;
+      console.error(e);cmMap=null;cmState.sig='';
       host.innerHTML='<div class="notice" style="margin:12px">تعذر تحميل الخريطة — تحقق من الاتصال بالإنترنت ثم أعد فتح التبويب</div>';
     }finally{cmBusy=false}
   })();
