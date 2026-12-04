@@ -8171,7 +8171,10 @@ function mountPurchases(){
     const ok=await tryCommit(
       draft=>{draft.purchases.unshift(Object.assign({},header,{items}))},
       async()=>{await adapter.saveTicket('purchases','purchase_items','purchase_id',header,items)},
-      {rerender:['purchases','overview','withdrawals']}
+      {rerender:['purchases','overview','withdrawals'],errorMessage:error=>{
+        const code=error&&error.code?(' ('+error.code+')'):'';
+        return 'تعذر حفظ فاتورة الشراء'+code+': '+String(error&&error.message||error||'خطأ غير معروف');
+      }}
     );
     if(ok){
       sidClear('pu');
