@@ -8142,6 +8142,49 @@ document.addEventListener('click',e=>{
    المشتريات
    ===================================================================== */
 let purLB;
+function buildPurchaseTreasuryTransaction(purchase,id){
+  if(!purchase||!['cash','bank'].includes(purchase.payment))return null;
+  return{
+    id:id||uuid(),
+    date:purchase.date||today(),
+    account_id:treasuryAccountId(purchase.payment),
+    direction:'out',
+    amount:r3(purchTotal(purchase)),
+    source:'purchase',
+    source_id:purchase.id,
+    description:(purchase.payment==='bank'?'شراء بتحويل بنكي':'شراء نقدي')+(purchase.supplier_id?' - '+sn(purchase.supplier_id):''),
+    by:purchase.by||user.name,
+    ts:purchase.ts||Date.now()
+  };
+}
+async function savePurchaseWithTreasury(header,items){
+  const purchase=Object.assign({},header,{items});
+  const transaction=buildPurchaseTreasuryTransaction(purchase);
+  return tryCommit(
+    draft=>{
+      draft.purchases.unshift(purchase);
+      if(transaction)draft.treasury_transactions=[transaction].concat(draft.treasury_transactions||[]);
+    },
+    async()=>{
+      await adapter.saveTicket('purchases','purchase_items','purchase_id',header,items);
+      if(!transaction)return;
+      try{await adapter.saveSimple('treasury_transactions',transaction)}
+      catch(error){
+        const rollbackErrors=[];
+        try{await adapter.deleteSimpleMany('purchase_items',items.map(item=>item.id))}
+        catch(rollbackError){rollbackErrors.push(rollbackError)}
+        try{await adapter.deleteTicket('purchases',header.id)}
+        catch(rollbackError){rollbackErrors.push(rollbackError)}
+        if(rollbackErrors.length)console.error('Purchase rollback failed',rollbackErrors);
+        throw error;
+      }
+    },
+    {rerender:['purchases','overview','withdrawals'],errorMessage:error=>{
+      const code=error&&error.code?(' ('+error.code+')'):'';
+      return 'تعذر حفظ فاتورة الشراء'+code+': '+String(error&&error.message||error||'خطأ غير معروف');
+    }}
+  );
+}
 function mountPurchases(){
   mountForm(byId('pu-head'),'uh',[
     {k:'date',label:'تاريخ الشراء',type:'date',value:today},
@@ -8168,19 +8211,9 @@ function mountPurchases(){
     if(v.payment==='credit'&&!v.supplier_id){toast('الآجل يحتاج مورّداً','err');return}
     const header={id:sid('pu',0),date:v.date||today(),supplier_id:v.supplier_id||null,payment:v.payment,paid_via:v.paid_via||'',photo:v.photo||null,by:user.name,ts:Date.now()};
     const items=lines.map((l,i)=>({id:sid('pu',i+1),item:l.item,product_id:null,material_id:l.material_id||null,qty:l.qty,unit_cost:l.unit_cost}));
-    const ok=await tryCommit(
-      draft=>{draft.purchases.unshift(Object.assign({},header,{items}))},
-      async()=>{await adapter.saveTicket('purchases','purchase_items','purchase_id',header,items)},
-      {rerender:['purchases','overview','withdrawals'],errorMessage:error=>{
-        const code=error&&error.code?(' ('+error.code+')'):'';
-        return 'تعذر حفظ فاتورة الشراء'+code+': '+String(error&&error.message||error||'خطأ غير معروف');
-      }}
-    );
+    const ok=await savePurchaseWithTreasury(header,items);
     if(ok){
       sidClear('pu');
-      if(header.payment==='cash'||header.payment==='bank'){
-        await addTreasuryTransaction({id:uuid(),date:header.date,account_id:treasuryAccountId(header.payment),direction:'out',amount:r3(purchTotal(Object.assign({},header,{items}))),source:'purchase',source_id:header.id,description:(header.payment==='bank'?'شراء بتحويل بنكي':'شراء نقدي')+(header.supplier_id?' - '+sn(header.supplier_id):''),by:user.name,ts:header.ts});
-      }
       toast('تم','ok');
       const req=window.__pendingPurchaseRequest;
       if(req){
@@ -10793,6 +10826,34 @@ function treasuryBalance(accountId){
   const total=sum(store.treasury_transactions||[],t=>t.account_id===accountId?(t.direction==='in'?Number(t.amount):-Number(t.amount)):0);
   return r3(opening+total);
 }
+async function reconcilePurchaseTreasury(){
+  if(!isA()||(store.purchases||[]).length>=1000||(store.treasury_transactions||[]).length>=1000)return;
+  for(const purchase of (store.purchases||[])){
+    const expected=buildPurchaseTreasuryTransaction(purchase,'treasury-reconcile-purchase-'+purchase.id);
+    if(!expected)continue;
+    const existing=(store.treasury_transactions||[]).filter(t=>t.source==='purchase'&&String(t.source_id)===String(purchase.id));
+    if(!existing.length){
+      try{
+        await adapter.saveSimple('treasury_transactions',expected);
+        store.treasury_transactions.unshift(expected);
+      }catch(e){console.warn('Failed to reconcile purchase treasury transaction',purchase.id,e)}
+      continue;
+    }
+    const preferred=existing.find(t=>t.direction==='out'&&t.account_id===expected.account_id&&Math.abs(Number(t.amount)-expected.amount)<0.0005)||existing[0];
+    const patch={};
+    if(preferred.direction!=='out')patch.direction='out';
+    if(preferred.account_id!==expected.account_id)patch.account_id=expected.account_id;
+    if(Math.abs(Number(preferred.amount)-expected.amount)>=0.0005)patch.amount=expected.amount;
+    if(preferred.date!==expected.date)patch.date=expected.date;
+    if(Object.keys(patch).length){
+      try{
+        await adapter.updateSimple('treasury_transactions',preferred.id,patch);
+        Object.assign(preferred,patch);
+      }catch(e){console.warn('Failed to correct purchase treasury transaction',purchase.id,e)}
+    }
+    await removeTreasuryRows(existing.filter(t=>t.id!==preferred.id));
+  }
+}
 async function addTreasuryTransaction(row){
   ensureTreasuryAccounts();
   row.id=row.id||uuid();
@@ -10869,6 +10930,7 @@ async function reconcileLegacyCustomerPayments(){
       (t.source==='sale'&&t.source_id!=null&&!saleById.has(String(t.source_id)))||
       (t.source==='purchase'&&t.source_id!=null&&!purById.has(String(t.source_id))));
     await removeTreasuryRows(orphans);
+    await reconcilePurchaseTreasury();
     for(const t of (store.treasury_transactions||[])){
       if(t.source!=='customer_payment')continue;
       const pay=paymentById.get(String(t.source_id));
