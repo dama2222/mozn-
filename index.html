@@ -987,6 +987,14 @@ function inv(st,oldSt){
   return null;
 }
 
+/* كل بنود الآجل لعميل: فواتير الموزع الحالي + الموروثة من موزع سابق */
+function creditItems(st,cid){
+  const same=x=>String(x.customer_id)===String(cid)&&x.type==='credit';
+  const own=(st.sale_items_flat||[]).filter(same);
+  const old=(st.inherited_sales||[]).filter(same).flatMap(h=>(h.items||[]).map(it=>Object.assign({},it,
+    {header_id:h.id,date:h.date,distributor_id:h.distributor_id,customer_id:h.customer_id,type:h.type,by:h.by,ts:h.ts})));
+  return old.length?own.concat(old):own;
+}
 function discountsFor(st,kind,refId){
   return (st.discounts||[]).filter(d=>d.kind===kind&&d.ref_id===refId&&!d.cancelled);
 }
@@ -1003,7 +1011,7 @@ function lateFeeCalc(st,c,wFrom,wTo){
   const rate=(co.tax_monthly_rate!=null?Number(co.tax_monthly_rate):2)/30/100;
   if(!(rate>0))return 0;
   const DAY=x=>{const d=parseD(x);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5};
-  const invs=(st.sale_items_flat||[]).filter(x=>String(x.customer_id)===String(c.id)&&x.type==='credit');
+  const invs=creditItems(st,c.id);
   if(!invs.length)return 0;
   const by={};
   invs.forEach(it=>{(by[it.header_id]=by[it.header_id]||{date:it.date,ts:it.ts||0,amount:0}).amount+=saleItemNet(it)});
@@ -1040,7 +1048,7 @@ function customerTaxWaiverTotal(st,c){
   return r2(sum((st.tax_waivers||[]).filter(w=>String(w.customer_id)===String(c.id)&&w.active!==false),w=>Number(w.amount)||0));
 }
 function custBal(st,c,_skipTax){
-  const invs=st.sale_items_flat.filter(s=>String(s.customer_id)===String(c.id)&&s.type==='credit').sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
+  const invs=creditItems(st,c.id).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
   const byHeader={};invs.forEach(it=>{(byHeader[it.header_id]=byHeader[it.header_id]||{date:it.date,items:[]}).items.push(it)});
   const heads=Object.values(byHeader).sort((a,b)=>a.date.localeCompare(b.date));
   const total=sum(invs,saleItemNet),paid=sum(st.payments.filter(p=>String(p.customer_id)===String(c.id)),p=>p.amount);
@@ -2088,6 +2096,16 @@ const sb=window.supabase.createClient(url,key,{
       };
       IndexManager.forceAll();
       index(s);
+      /* ذمم المحلات المنقولة: فواتير آجلة باعها موزع سابق لمحلات صارت باسم هذا الموزع (للقراءة فقط) */
+      s.inherited_sales=[];
+      try{
+        const{data,error}=await sb.rpc('mzn_inherited_debt');
+        if(error)throw error;
+        const have=new Set(s.sales.map(x=>String(x.id)));
+        s.inherited_sales=((data&&data.sales)||[]).filter(x=>!have.has(String(x.id)));
+        const dh=new Set((s.discounts||[]).map(x=>String(x.id)));
+        s.discounts=(s.discounts||[]).concat(((data&&data.discounts)||[]).filter(x=>!dh.has(String(x.id))));
+      }catch(e){console.warn('inherited debt',e)}
       return s;
     },
     subscribe(cb){
@@ -3708,7 +3726,7 @@ async function saveEditTicket(kind,hid,origItems){
     async()=>{await adapter.editTicket(kind,ITEMTABLE[kind],({sales:'sale_id',shifts:'shift_id',purchases:'purchase_id'})[kind],hid,{date},items,removed)},
     {rerender:EDIT_RENDER[kind]}
   );
-  if(ok){closeSheet();toast('تم حفظ التعديل','ok')}
+  if(ok){if(kind==='purchases')await finAfterChange();closeSheet();toast('تم حفظ التعديل','ok')}
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tedit]');
@@ -3745,7 +3763,7 @@ function reduceItemSheet(headerTable,hid,iid){
       {rerender: headerTable==='sales'?['sales','overview','collections']:headerTable==='shifts'?['production','overview']:['purchases','overview']}
     );
     if(ok){
-      await addTreasuryTransaction({id:uuid(),date:row.date,account_id:treasuryAccountId(row.method),direction:'out',amount:r3(row.amount),source:'supplier_payment',source_id:row.id,description:'تسديد مورد - '+s.name+(row.note?' - '+row.note:''),by:user.name,ts:row.ts});
+      if(headerTable==='purchases')await finAfterChange();
       closeSheet();toast('تم','ok')
     }
     return false;
@@ -3764,6 +3782,10 @@ function deleteItemConfirm(headerTable,hid,iid,cnt){
       },
       async()=>{await adapter.deleteItem(headerTable,hid,iid,ITEMTABLE[headerTable],cnt-1)}
     );
+    if(ok&&headerTable==='purchases'){
+      if(!store.purchases.some(x=>x.id===hid))await removeTreasuryTransactions('purchase',hid);
+      await finAfterChange();
+    }
     if(ok)toast('تم','ok');
   });
 }
@@ -4532,7 +4554,9 @@ function collectionsSplitHTML(){
 function custInvoices(cid){
   const c=(store.customers||[]).find(x=>String(x.id)===String(cid));
   if(!canViewCustomer(c))return [];
-  return visibleSales().filter(h=>String(h.customer_id)===String(cid)).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
+  const own=visibleSales().filter(h=>String(h.customer_id)===String(cid)),ids=new Set(own.map(h=>String(h.id)));
+  const old=(store.inherited_sales||[]).filter(h=>String(h.customer_id)===String(cid)&&!ids.has(String(h.id)));
+  return own.concat(old).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
 }
 function invoiceScope(cid,hid){
   const all=custInvoices(cid);
@@ -8668,7 +8692,7 @@ window.filterCollectionsTable = function() {
 function customerWhatsAppSheet(cid){
   const c=store.customers.find(x=>x.id===cid);if(!c)return;
   const bal=custBal(store,c);
-  const invs=store.sale_items_flat.filter(s=>s.customer_id===cid&&s.type==='credit');
+  const invs=creditItems(store,cid);
   const byHeader={};invs.forEach(it=>{(byHeader[it.header_id]=byHeader[it.header_id]||{date:it.date,items:[]}).items.push(it)});
   const list=Object.entries(byHeader).map(([hid,h])=>({date:h.date,amount:sum(h.items,saleItemNet)})).sort((a,b)=>a.date.localeCompare(b.date));
   const lines=['السلام عليكم '+c.name+'،','نودّ تذكيركم بموعد سداد الفواتير المستحقة:',''];
@@ -10286,6 +10310,7 @@ async function payBonusAward(id){
     if(a) Object.assign(a, patch);
     draft.audit.unshift(auditRow('دفع','مكافأة: ' + award.rule_name + ' - ' + fmt(award.reward_amount)));
     store = draft;
+    if(isA()){const x=finExpected().find(z=>z.source==='bonus'&&z.source_id===String(id));if(x&&!(store.treasury_transactions||[]).some(t=>t.source==='bonus'&&String(t.source_id)===String(id))){try{await finAddRow(x);renderAll()}catch(e){console.warn('bonus link',e)}}}
        // 🆕 إشعار للمستفيد
     let targetUserId = null;
     if(award.target_type === 'distributor'){
@@ -10826,34 +10851,102 @@ function treasuryBalance(accountId){
   const total=sum(store.treasury_transactions||[],t=>t.account_id===accountId?(t.direction==='in'?Number(t.amount):-Number(t.amount)):0);
   return r3(opening+total);
 }
-async function reconcilePurchaseTreasury(){
-  if(!isA()||(store.purchases||[]).length>=1000||(store.treasury_transactions||[]).length>=1000)return;
-  for(const purchase of (store.purchases||[])){
-    const expected=buildPurchaseTreasuryTransaction(purchase,'treasury-reconcile-purchase-'+purchase.id);
-    if(!expected)continue;
-    const existing=(store.treasury_transactions||[]).filter(t=>t.source==='purchase'&&String(t.source_id)===String(purchase.id));
-    if(!existing.length){
-      try{
-        await adapter.saveSimple('treasury_transactions',expected);
-        store.treasury_transactions.unshift(expected);
-      }catch(e){console.warn('Failed to reconcile purchase treasury transaction',purchase.id,e)}
-      continue;
-    }
-    const preferred=existing.find(t=>t.direction==='out'&&t.account_id===expected.account_id&&Math.abs(Number(t.amount)-expected.amount)<0.0005)||existing[0];
-    const patch={};
-    if(preferred.direction!=='out')patch.direction='out';
-    if(preferred.account_id!==expected.account_id)patch.account_id=expected.account_id;
-    if(Math.abs(Number(preferred.amount)-expected.amount)>=0.0005)patch.amount=expected.amount;
-    if(preferred.date!==expected.date)patch.date=expected.date;
-    if(Object.keys(patch).length){
-      try{
-        await adapter.updateSimple('treasury_transactions',preferred.id,patch);
-        Object.assign(preferred,patch);
-      }catch(e){console.warn('Failed to correct purchase treasury transaction',purchase.id,e)}
-    }
-    await removeTreasuryRows(existing.filter(t=>t.id!==preferred.id));
-  }
+/* ═════ ربط المالية: كل دفعة خارجة لها حركة واحدة مطابقة في الخزينة ═════
+   السجلات الجديدة تُربط تلقائياً. الأقدم من FIN_AUTO_FROM لا تُخصم إلا بعد اعتماد المدير. */
+const FIN_AUTO_FROM=Date.parse('2026-12-04T02:00:00Z');
+const FIN_LABEL={purchase:'شراء',supplier_payment:'تسديد مورد',expense:'مصروف',payroll:'راتب',operator_payment:'دفعة مشغّل',bonus:'مكافأة'};
+function finExpected(){
+  const out=[];
+  const add=(source,r,amount,method,date,text,ts)=>{
+    amount=r3(amount);if(!(amount>0))return;
+    out.push({source,source_id:String(r.id),amount,type:method==='bank'?'bank':'cash',date:date||today(),text,by:r.by||r.approved_by||'مزامنة',ts:ts||r.ts||0});
+  };
+  (store.purchases||[]).forEach(r=>{if(r.payment==='cash'||r.payment==='bank')add('purchase',r,purchTotal(r),r.payment,r.date,(r.payment==='bank'?'شراء بتحويل بنكي':'شراء نقدي')+(r.supplier_id?' - '+sn(r.supplier_id):''))});
+  (store.supplier_payments||[]).forEach(r=>add('supplier_payment',r,r.amount,r.method,r.date,'تسديد مورد - '+sn(r.supplier_id)+(r.note?' - '+r.note:'')));
+  (store.expenses||[]).forEach(r=>add('expense',r,r.amount,r.method,r.date,'مصروف - '+(r.category||'')+(r.note?' - '+r.note:'')));
+  (store.payroll||[]).forEach(r=>add('payroll',r,r.net,r.method,r.date,'راتب - '+(r.employee||'')+(r.note?' - '+r.note:'')));
+  (store.operator_payments||[]).forEach(r=>add('operator_payment',r,r.amount,'cash',r.date,'دفعة مشغّل - '+nm('operators',r.operator_id)));
+  (store.bonus_awards||[]).forEach(r=>{if(r.status==='paid')add('bonus',r,r.paid_amount!=null?r.paid_amount:r.reward_amount,'cash',r.paid_at?iso(new Date(Number(r.paid_at))):r.date,'مكافأة - '+(r.target_name||r.rule_name||''),Number(r.paid_at)||r.ts)});
+  return out;
 }
+function finGaps(){
+  ensureTreasuryAccounts();
+  const accType=id=>((store.treasury_accounts||[]).find(a=>a.id===id)||{}).type;
+  const byKey=new Map();
+  (store.treasury_transactions||[]).forEach(t=>{
+    if(!FIN_LABEL[t.source]||t.source_id==null)return;
+    const k=t.source+'|'+t.source_id;if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(t);
+  });
+  const missing=[],wrong=[],seen=new Set();
+  finExpected().forEach(x=>{
+    const k=x.source+'|'+x.source_id;seen.add(k);
+    const rows=byKey.get(k);
+    if(!rows){missing.push(x);return}
+    const ok=t=>t.direction==='out'&&accType(t.account_id)===x.type&&Math.abs(Number(t.amount)-x.amount)<0.0005&&t.date===x.date;
+    if(rows.length>1||!ok(rows[0]))wrong.push({x,rows,keep:rows.find(ok)||rows[0],ok});
+  });
+  const orphans=[];byKey.forEach((rows,k)=>{if(!seen.has(k))orphans.push(...rows)});
+  return{missing,wrong,orphans};
+}
+async function finAddRow(x){
+  const row={id:'fin-'+x.source+'-'+x.source_id,date:x.date,account_id:treasuryAccountId(x.type),direction:'out',amount:x.amount,source:x.source,source_id:x.source_id,description:x.text,by:x.by,ts:x.ts||Date.now()};
+  await adapter.saveSimple('treasury_transactions',row);
+  /* المحوّل المحلي يضيف السطر بنفسه؛ لا نكرره */
+  if(!(store.treasury_transactions||[]).some(t=>t.id===row.id))store.treasury_transactions=[row].concat(store.treasury_transactions||[]);
+}
+let finBusy=false;
+async function finSync(includeOld){
+  if(!isA()||finBusy)return 0;
+  finBusy=true;let n=0,failed=0;
+  try{
+    const g=finGaps(),now=Date.now();
+    for(const x of g.missing){
+      /* مهلة دقيقتين حتى لا نسبق جهازاً آخر ما زال يحفظ حركته */
+      if(!includeOld&&!(x.ts>=FIN_AUTO_FROM&&now-x.ts>120000))continue;
+      try{await finAddRow(x);n++}catch(e){failed++;console.warn('finance link',x.source,x.source_id,e)}
+    }
+    for(const w of g.wrong){
+      try{
+        if(!w.ok(w.keep)){
+          const patch={direction:'out',amount:w.x.amount,date:w.x.date,account_id:treasuryAccountId(w.x.type)};
+          await adapter.updateSimple('treasury_transactions',w.keep.id,patch);
+          Object.assign(w.keep,patch);
+        }
+        await removeTreasuryRows(w.rows.filter(t=>t.id!==w.keep.id));n++;
+      }catch(e){failed++;console.warn('finance fix',w.x.source_id,e)}
+    }
+    if(includeOld&&g.orphans.length){await removeTreasuryRows(g.orphans);n+=g.orphans.length}
+  }finally{finBusy=false}
+  if(failed)toast('تعذر ربط '+failed+' حركة بالمالية','err');
+  return n;
+}
+async function finAfterChange(){try{if(await finSync(false))renderAll()}catch(e){console.warn('finance sync',e)}}
+function finLinkCard(){
+  const g=finGaps();
+  if(!g.missing.length&&!g.orphans.length)return '<div class="card" style="margin-bottom:12px"><b class="up">✓ كل المدفوعات مسجلة في الخزينة</b></div>';
+  const accs=(store.treasury_accounts||[]).filter(a=>a.active!==false);
+  const after={cash:0,bank:0};
+  accs.forEach(a=>{after[a.type]=r3((after[a.type]||0)+treasuryBalance(a.id))});
+  g.missing.forEach(x=>{after[x.type]=r3(after[x.type]-x.amount)});
+  g.orphans.forEach(t=>{const a=accs.find(z=>z.id===t.account_id);if(a)after[a.type]=r3(after[a.type]+(t.direction==='out'?1:-1)*Number(t.amount))});
+  return '<div class="card" style="margin-bottom:12px;border-color:var(--accent)"><h2 style="font-size:15px;margin-bottom:8px">⚠️ حركات غير مطابقة للمالية</h2>'+
+    g.missing.map(x=>'<div class="kv"><span>'+escHtml(x.date+' · '+x.text)+' ('+(x.type==='bank'?'بنك':'نقد')+')</span><b class="dn">-'+fmt(x.amount)+'</b></div>').join('')+
+    g.orphans.map(t=>'<div class="kv"><span>'+escHtml(t.date+' · حركة بلا سجل أصلي: '+(t.description||t.source))+' (تُحذف)</span><b>'+fmt(t.amount)+'</b></div>').join('')+
+    '<div class="kv"><span>رصيد الصندوق بعد التسجيل</span><b class="'+(after.cash<0?'dn':'up')+'">'+fmt(after.cash)+' '+cur()+'</b></div>'+
+    '<div class="kv"><span>رصيد البنك بعد التسجيل</span><b class="'+(after.bank<0?'dn':'up')+'">'+fmt(after.bank)+' '+cur()+'</b></div>'+
+    (after.cash<0||after.bank<0?'<p class="dn" style="font-size:12px">الرصيد سيصبح سالباً: راجع أن هذه المبالغ دُفعت فعلاً من هذا الحساب، أو أن هناك رصيداً افتتاحياً غير مسجل.</p>':'')+
+    '<button type="button" class="btn-primary btn-block" id="fin-link">سجّلها في المالية</button></div>';
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#fin-link')||!isA())return;
+  confirmSheet('تسجيل هذه الحركات في الخزينة؟ ستتغير الأرصدة.','تسجيل',async()=>{
+    try{
+      store=await adapter.init();   // أحدث بيانات قبل الكتابة حتى لا تتكرر حركة
+      const n=await finSync(true);
+      renderAll();toast('تمت مطابقة '+n+' حركة','ok');
+    }catch(x){console.warn(x);toast('تعذرت المطابقة','err')}
+  });
+});
 async function addTreasuryTransaction(row){
   ensureTreasuryAccounts();
   row.id=row.id||uuid();
@@ -10930,7 +11023,6 @@ async function reconcileLegacyCustomerPayments(){
       (t.source==='sale'&&t.source_id!=null&&!saleById.has(String(t.source_id)))||
       (t.source==='purchase'&&t.source_id!=null&&!purById.has(String(t.source_id))));
     await removeTreasuryRows(orphans);
-    await reconcilePurchaseTreasury();
     for(const t of (store.treasury_transactions||[])){
       if(t.source!=='customer_payment')continue;
       const pay=paymentById.get(String(t.source_id));
@@ -11201,7 +11293,7 @@ function renderFinance(){
       '<div style="grid-column:1/-1"><label class="fl">التاريخ المرجعي</label><input class="in" id="treasury-st-date" type="'+(ts.mode==='year'?'number':ts.mode==='month'?'month':'date')+'" value="'+escHtml(ts.mode==='year'?String(ts.date).slice(0,4):ts.mode==='month'?String(ts.date).slice(0,7):ts.date)+'"></div>'+
     '</div><div class="kgrid" style="margin-top:10px">'+
       kp('إجمالي الداخل',fmt(statementIn)+' '+cur(),statementTransactions.length+' حركة','up')+
-      kp('إجمالي الخارج',fmt(statementOut)+' '+cur(),'مشتريات ومصروفات ورواتب','dn')+
+      kp('إجمالي الخارج',fmt(statementOut)+' '+cur(),'مشتريات وموردون ومصروفات ورواتب','dn')+
     '</div></div>'+
     '<div class="sec-head"><h2>تفاصيل كشف الحساب</h2></div>'+
     table([{h:'التاريخ',f:r=>escHtml(r.date||''),cls:'nw'},
@@ -11210,7 +11302,7 @@ function renderFinance(){
       {h:'دخول',f:r=>r.direction==='in'?'<b class="up">+'+fmt(r.amount)+' '+cur()+'</b>':'—',cls:'nw'},
       {h:'خروج',f:r=>r.direction==='out'?'<b class="dn">-'+fmt(r.amount)+' '+cur()+'</b>':'—',cls:'nw'}],statementTransactions,'treasury','لا حركات ضمن الفلتر المحدد');
   box.innerHTML=
-    treasuryHTML+
+    finLinkCard()+treasuryHTML+
     '<div class="kgrid">'+kp('صافي الربح',fmt(net)+' '+cur(),'ربح المبيعات '+fmt(gross)+' + غرامات تأخير '+fmt(feeRev)+' − مصروفات '+fmt(expT)+' − رواتب '+fmt(payT)+' − حوافز مشغّلين '+fmt(opInc)+' − مكافآت مدفوعة '+fmt(bonusPaid)+(stockAdj?' '+(stockAdj<0?'− خسارة':'+ مكسب')+' جرد '+fmt(Math.abs(stockAdj)):''),net>=0?'up':'dn',true)+
       kp('المصروفات',fmt(expT)+' '+cur(),exps.length+' عملية')+kp('الرواتب',fmt(payT)+' '+cur(),pays.length+' دفعة')+
       kp('حوافز المشغّلين',fmt(opInc)+' '+cur(),'مستحقة عن إنتاج الشهر')+kp('المكافآت المدفوعة',fmt(bonusPaid)+' '+cur(),'بونص مُسدَّد')+
@@ -13255,6 +13347,7 @@ function startApp(tab){
   const cur2=store.users.find(u=>u.id===user.id&&u.active);
   if(!cur2){logout();return}
   user=cur2;
+  setTimeout(finAfterChange,1500);
   forms=[];
   byId('login').hidden=true;
   byId('app').hidden=false;
@@ -13732,6 +13825,7 @@ async function boot(){
       store = newStore;
       _lastHash = computeStoreHash(store);
       renderAll();
+      await finAfterChange();
     }catch(ex){console.error(ex)}
   });
   
