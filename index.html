@@ -8184,6 +8184,7 @@ function buildPurchaseTreasuryTransaction(purchase,id){
 async function savePurchaseWithTreasury(header,items){
   const purchase=Object.assign({},header,{items});
   const transaction=buildPurchaseTreasuryTransaction(purchase);
+  if(transaction&&!confirmNotRepeated(transaction.amount))return false;
   return tryCommit(
     draft=>{
       draft.purchases.unshift(purchase);
@@ -10810,7 +10811,15 @@ function financeSaveError(error){
   const message=String(error&&error.message||error||'تعذر الحفظ');
   return 'تعذر حفظ العملية المالية'+code+': '+message;
 }
+/* تنبيه الإدخال المكرر: نفس المبلغ خرج من قبل خلال آخر 7 أيام (حتى لو سُجّل تحت بند مختلف) */
+function confirmNotRepeated(amount){
+  const since=Date.now()-7*864e5;
+  const same=(store.treasury_transactions||[]).filter(t=>t.direction==='out'&&['purchase','supplier_payment','expense','payroll'].includes(t.source)&&Math.abs(Number(t.amount)-amount)<0.0005&&Number(t.ts)>=since);
+  if(!same.length)return true;
+  return window.confirm('⚠️ نفس المبلغ ('+fmt(amount)+' '+cur()+') مسجّل من قبل:\n'+same.slice(0,3).map(t=>'• '+t.date+' — '+(t.description||'')).join('\n')+'\n\nهل هذه دفعة جديدة فعلاً؟');
+}
 async function saveFinancialOutflow(table,row,transaction,ar,rerender){
+  if(!confirmNotRepeated(transaction.amount))return false;
   return tryCommit(
     draft=>{
       draft[table]=[row].concat(draft[table]||[]);
@@ -11041,7 +11050,8 @@ async function reconcileLegacyCustomerPayments(){
   //    تُزامَن السندات البنكية فقط (حركة دخول في الحساب البنكي إن كانت مفقودة).
   //    حذف الحركات النقدية القديمة للموزعين يتم في الخطوة (3) أدناه.
   for(const payment of payments){
-    if(!paymentGoesToTreasury(payment))continue;
+    /* الموزع لا يرى حركات الخزينة، فكان يظنها مفقودة وينشئ نسخة ثانية منها: للمدير فقط */
+    if(!isA()||!paymentGoesToTreasury(payment))continue;
     const existing=(store.treasury_transactions||[]).filter(t=>t.source==='customer_payment'&&String(t.source_id)===String(payment.id));
     if(existing.length)continue;
     await addTreasuryTransaction({
