@@ -956,15 +956,15 @@ function inv(st,oldSt){
   for(const p of st.products){
     const q=stockWH(st,p.id);
     if(q<-1e-6){
-      if(oldSt){const qOld=stockWH(oldSt,p.id);if(qOld>=-1e-6)return 'هذه العملية تجعل مخزون «'+p.name+'» سالباً ('+fmt(q)+')'}
-      else return 'هذه العملية تجعل مخزون «'+p.name+'» سالباً ('+fmt(q)+')';
+      const qOld=oldSt?stockWH(oldSt,p.id):null;
+      if(qOld==null||q<qOld-1e-6)return 'هذه العملية تجعل مخزون «'+p.name+'» سالباً ('+fmt(q)+')';
     }
   }
   for(const m of st.materials){
     const q=materialStock(st,m.id);
     if(q<-1e-6){
-      if(oldSt){const qOld=materialStock(oldSt,m.id);if(qOld>=-1e-6)return 'هذه العملية تجعل مخزون المادة الخام «'+m.name+'» سالباً ('+fmt(q)+')'}
-      else return 'هذه العملية تجعل مخزون المادة الخام «'+m.name+'» سالباً ('+fmt(q)+')';
+      const qOld=oldSt?materialStock(oldSt,m.id):null;
+      if(qOld==null||q<qOld-1e-6)return 'هذه العملية تجعل مخزون المادة الخام «'+m.name+'» سالباً ('+fmt(q)+')';
     }
   }
   const seen=new Set();
@@ -977,11 +977,8 @@ function inv(st,oldSt){
     const k=pr.join('|');if(seen.has(k))continue;seen.add(k);
     const q=custody(st,pr[0],pr[1]);
     if(q<-1e-6){
-      if(oldSt){const qOld=custody(oldSt,pr[0],pr[1]);if(qOld>=-1e-6){
-        const d=st.distributors.find(x=>x.id===pr[0]),p=pOf(st,pr[1]);
-        return 'هذه العملية تجعل عهدة «'+(d?d.name:'')+'» من «'+(p?p.name:'')+'» سالبة ('+fmt(q)+')';
-      }}
-      else{
+      const qOld=oldSt?custody(oldSt,pr[0],pr[1]):null;
+      if(qOld==null||q<qOld-1e-6){
         const d=st.distributors.find(x=>x.id===pr[0]),p=pOf(st,pr[1]);
         return 'هذه العملية تجعل عهدة «'+(d?d.name:'')+'» من «'+(p?p.name:'')+'» سالبة ('+fmt(q)+')';
       }
@@ -3703,8 +3700,8 @@ async function saveEditTicket(kind,hid,origItems){
   const removed=origItems.filter(o=>!items.some(x=>x.id===o.id)).map(o=>o.id);
   const ok=await tryCommit(
     draft=>{
-      const h=draft[kind].find(x=>x.id===hid);if(!h)return 'الفاتورة لم تعد موجودة';
-      h.date=date;h.items=clone(items);
+      if(!draft[kind].some(x=>x.id===hid))return 'الفاتورة لم تعد موجودة';
+      draft[kind]=draft[kind].map(h=>h.id===hid?Object.assign({},h,{date,items:clone(items)}):h);
       IndexManager.markDirty(EDIT_DIRTY[kind]);
       draft.audit.unshift(auditRow('تعديل',EDIT_TITLE[kind]));
     },
