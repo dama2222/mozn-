@@ -239,10 +239,10 @@ pre.rep,textarea.rep{white-space:pre-wrap;word-break:break-word;background:var(-
 .demo b{color:var(--text)}
 .reset{display:block;margin:26px auto 0;background:none;border:0;color:var(--muted);font-size:12.5px;text-decoration:underline;cursor:pointer}
 @media (prefers-reduced-motion:no-preference){.sheet-card{animation:up .22s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}}
-@media print{body *{visibility:hidden}.rcpt,.rcpt *{visibility:visible}.rcpt{position:absolute;inset:0;margin:0}}
 #doc-view{position:fixed;inset:0;z-index:200000;background:#fff;display:flex;flex-direction:column}
-#doc-view .dv-bar{display:flex;gap:8px;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:#14161c}
-#doc-view .dv-bar button{min-height:44px}
+#doc-view .dv-bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:#14161c}
+#doc-view .dv-bar button,#doc-view .dv-bar select{min-height:44px;flex:1 1 42%;min-width:0}
+#doc-view .dv-bar select{background:#232734;color:#fff;border:1px solid #666;border-radius:6px;padding:6px}
 #doc-view .dv-page{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#fff;padding-bottom:env(safe-area-inset-bottom,0px)}
 @media print{
   html body.doc-open{background:#fff!important;height:auto!important;overflow:visible!important}
@@ -3533,7 +3533,7 @@ function ticketCard(headerTable,h,titleHTML,subHTML,itemLine,totalHTML){
     const red=canE()?'<button class="mini" data-tred="'+headerTable+'" data-hid="'+h.id+'" data-iid="'+it.id+'">تخفيض</button>':'';
     return '<div class="trow"><div class="nm">'+itemLine(it)+(adj(it))+'</div><div style="white-space:nowrap">'+red+del+'</div></div>';
   }).join('');
-  const delAll=(isA()?'<button class="mini" data-tedit="'+headerTable+'" data-hid="'+h.id+'">✏️ تعديل</button> ':'')+(canD()?'<button class="mini dng" data-thdel="'+headerTable+'" data-hid="'+h.id+'">حذف الفاتورة</button>':'');
+  const delAll=(headerTable==='sales'?'<button class="mini" data-sales-print="'+h.id+'">🖨️ طباعة</button> ':'')+(isA()?'<button class="mini" data-tedit="'+headerTable+'" data-hid="'+h.id+'">✏️ تعديل</button> ':'')+(canD()?'<button class="mini dng" data-thdel="'+headerTable+'" data-hid="'+h.id+'">حذف الفاتورة</button>':'');
   return '<div class="ticket"><div class="th"><div>'+titleHTML+'<small>'+subHTML+'</small></div><div style="white-space:nowrap">'+delAll+'</div></div>'+rows+(totalHTML?'<div class="tot">'+totalHTML+'</div>':'')+'</div>';
 }
 
@@ -3541,6 +3541,8 @@ function ticketCard(headerTable,h,titleHTML,subHTML,itemLine,totalHTML){
    معالجات الفواتير
    ===================================================================== */
 document.addEventListener('click',e=>{
+  const print=e.target.closest('[data-sales-print]');
+  if(print){saleInvoicePrint(print.dataset.salesPrint);return}
   const rd=e.target.closest('[data-tred]');
   if(rd){reduceItemSheet(rd.dataset.tred,rd.dataset.hid,rd.dataset.iid);return}
   const dl=e.target.closest('[data-tdel]');
@@ -4586,10 +4588,37 @@ function invoiceText(cid,hid){
   L.push('');L.push('شاكرين تعاملكم — '+co);
   return L.join('\n');
 }
-function invoiceHTML(cid,hid){
+function thermalInvoiceHTML(c,hid,list,bal){
+  const e=escHtml,co=store.company.name;
+  const blocks=list.map(h=>'<section class="ti-invoice"><div class="ti-cut"></div>'+
+    '<div class="ti-row ti-strong"><span>فاتورة '+e(String(h.id||'').slice(-8))+'</span><span>'+e(h.date||'')+'</span></div>'+
+    '<div class="ti-muted">'+e(SALE_TYPE_AR[h.type]||h.type||'')+'</div>'+
+    h.items.map(it=>'<div class="ti-item"><b>'+e(pn(it.product_id))+'</b><div class="ti-row"><span>'+fmt(it.qty)+' × '+fmt(it.price)+(it.discount?' − خصم '+fmt(it.discount):'')+'</span><b>'+fmt(saleItemNet(it))+' '+e(cur())+'</b></div></div>').join('')+
+    '<div class="ti-row ti-total"><b>إجمالي الفاتورة</b><b>'+fmt(saleTotal(h))+' '+e(cur())+'</b></div></section>').join('');
+  let ledger='';
+  if(hid==='all'){
+    const pays=visiblePayments().filter(p=>String(p.customer_id)===String(c.id)).sort((a,b)=>a.date.localeCompare(b.date));
+    ledger='<section class="ti-ledger"><div class="ti-cut"></div><h3>المدفوعات</h3>'+
+      (pays.length?pays.map(p=>'<div class="ti-row ti-item"><span>'+e(p.date||'')+' · '+e(CH_AR[p.channel]||p.channel||'')+'</span><b>'+fmt(p.amount)+' '+e(cur())+'</b></div>').join(''):'<div class="ti-muted">لا توجد سندات قبض</div>')+
+      '<div class="ti-row"><span>إجمالي الفواتير</span><b>'+fmt(sum(list,saleTotal))+' '+e(cur())+'</b></div>'+
+      '<div class="ti-row"><span>المدفوع</span><b>'+fmt(bal.paid)+' '+e(cur())+'</b></div>'+
+      (bal.discounts>0?'<div class="ti-row"><span>رسوم/خصومات مضافة</span><b>'+fmt(bal.discounts)+' '+e(cur())+'</b></div>':'')+
+      (bal.tax>0?'<div class="ti-row"><span>غرامة تأخير</span><b>'+fmt(bal.tax)+' '+e(cur())+'</b></div>':'')+
+      '<div class="ti-row ti-total"><b>المتبقي</b><b>'+fmt(bal.remainingWithTax)+' '+e(cur())+'</b></div></section>';
+  }
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>MUZN</title><style>'+
+    'body{font-family:Arial,Tahoma,sans-serif;color:#111;margin:0;font-size:11px;line-height:1.45}.ti-head{text-align:center;border-bottom:1px dashed #555;padding-bottom:8px;margin-bottom:8px}.ti-head h1{font-size:17px;margin:0 0 4px}.ti-head b{font-size:13px}.ti-row{display:flex;justify-content:space-between;gap:5px;align-items:flex-start}.ti-meta{padding:5px 0}.ti-invoice{margin-top:5px}.ti-cut{border-top:1px dashed #666;margin:7px 0}.ti-muted{font-size:10px;color:#444}.ti-strong{font-weight:bold}.ti-item{padding:4px 0;border-bottom:1px dotted #aaa}.ti-item b{display:block;overflow-wrap:anywhere}.ti-total{border-top:1px solid #222;margin-top:4px;padding-top:5px;font-weight:bold}.ti-ledger h3{font-size:12px;margin:4px 0}.ti-foot{text-align:center;margin-top:10px;font-size:10px}</style></head><body>'+
+    '<header class="ti-head"><h1>'+e(co)+'</h1><b>'+(hid==='all'?'كشف حساب العميل':'فاتورة مبيعات')+'</b></header>'+
+    '<div class="ti-meta"><div class="ti-row"><b>العميل</b><span>'+e(c.name||'')+'</span></div>'+
+    (c.phone?'<div class="ti-row"><span>الهاتف</span><span>'+e(c.phone)+'</span></div>':'')+
+    '<div class="ti-row"><span>تاريخ الطباعة</span><span>'+e(today())+'</span></div></div>'+
+    blocks+ledger+'<footer class="ti-foot">شاكرين تعاملكم<br>'+e(co)+'</footer></body></html>';
+}
+function invoiceHTML(cid,hid,paper){
   const c=store.customers.find(x=>x.id===cid);if(!canViewCustomer(c))return '';
   const list=invoiceScope(cid,hid),co=store.company.name,bal=custBal(store,c),e=escHtml;
-  const blocks=list.map(h=>'<h3>فاتورة بتاريخ '+e(h.date)+' <small>('+e(SALE_TYPE_AR[h.type]||h.type)+')</small></h3>'+
+  if(paper==='thermal')return thermalInvoiceHTML(c,hid,list,bal);
+  const blocks=list.map(h=>'<h3>فاتورة بتاريخ '+e(h.date)+' <small>رقم '+e(String(h.id||'').slice(-8))+' · '+e(SALE_TYPE_AR[h.type]||h.type)+'</small></h3>'+
     '<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الخصم</th><th>الإجمالي</th></tr></thead><tbody>'+
     h.items.map(it=>'<tr><td>'+e(pn(it.product_id))+'</td><td>'+fmt(it.qty)+'</td><td>'+fmt(it.price)+'</td><td>'+(it.discount?fmt(it.discount):'—')+'</td><td>'+fmt(saleItemNet(it))+'</td></tr>').join('')+
     '</tbody><tfoot><tr><td colspan="4">إجمالي الفاتورة</td><td>'+fmt(saleTotal(h))+' '+e(cur())+'</td></tr></tfoot></table>').join('');
@@ -4613,36 +4642,168 @@ function invoiceHTML(cid,hid){
     '<div class="meta"><div><b>العميل:</b> '+e(c.name)+(c.phone?'<br><b>الهاتف:</b> <bdi>'+e(c.phone)+'</bdi>':'')+(c.region?'<br><b>المنطقة:</b> '+e(c.region):'')+'</div><div><b>تاريخ الإصدار:</b> '+e(today())+'</div></div>'+
     blocks+foot+'<div class="ft">شاكرين تعاملكم — '+e(co)+'</div></body></html>';
 }
+function singleSaleHTML(h){
+  const c=store.customers.find(x=>String(x.id)===String(h.customer_id));
+  if(c&&!canViewCustomer(c))return '';
+  const e=escHtml,co=store.company.name;
+  const items=h.items.map(it=>'<div class="ti-item"><b>'+e(pn(it.product_id))+'</b><div class="ti-row"><span>'+fmt(it.qty)+' × '+fmt(it.price)+(it.discount?' − خصم '+fmt(it.discount):'')+'</span><b>'+fmt(saleItemNet(it))+' '+e(cur())+'</b></div></div>').join('');
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>فاتورة مبيعات</title><style>'+
+    'body{font-family:Arial,Tahoma,sans-serif;color:#111;margin:0;font-size:11px;line-height:1.45}.ti-head{text-align:center;border-bottom:1px dashed #555;padding-bottom:8px;margin-bottom:8px}.ti-head h1{font-size:17px;margin:0 0 4px}.ti-row{display:flex;justify-content:space-between;gap:5px;align-items:flex-start}.ti-item{padding:5px 0;border-bottom:1px dotted #aaa}.ti-item b{display:block;overflow-wrap:anywhere}.ti-total{border-top:1px solid #222;margin-top:8px;padding-top:6px;font-size:14px;font-weight:bold}.ti-foot{text-align:center;margin-top:10px;font-size:10px}</style></head><body>'+
+    '<header class="ti-head"><h1>'+e(co)+'</h1><b>فاتورة مبيعات</b></header>'+
+    '<div class="ti-row"><b>رقم الفاتورة</b><span>'+e(String(h.id||'').slice(-8))+'</span></div>'+
+    '<div class="ti-row"><b>التاريخ</b><span>'+e(h.date||'')+'</span></div>'+
+    '<div class="ti-row"><b>العميل</b><span>'+e(c?c.name:'بيع مباشر')+'</span></div>'+
+    (h.distributor_id?'<div class="ti-row"><b>المندوب</b><span>'+e(dn(h.distributor_id))+'</span></div>':'')+
+    '<div class="ti-row"><b>طريقة الدفع</b><span>'+e(SALE_TYPE_AR[h.type]||h.type||'')+'</span></div>'+
+    '<div class="ti-cut"></div>'+items+
+    '<div class="ti-row ti-total"><b>الإجمالي</b><b>'+fmt(saleTotal(h))+' '+e(cur())+'</b></div>'+
+    '<footer class="ti-foot">شاكرين تعاملكم<br>'+e(co)+'</footer></body></html>';
+}
+function saleInvoicePrint(id){
+  const h=visibleSales().find(x=>String(x.id)===String(id));
+  if(!h)return toast('الفاتورة غير متاحة','err');
+  const c=store.customers.find(x=>String(x.id)===String(h.customer_id));
+  if(c&&!canViewCustomer(c))return toast('لا تملك صلاحية عرض بيانات هذا العميل','err');
+  if(c)return printHTMLDoc(invoiceHTML(c.id,h.id,'thermal'),{paper:'thermal',filename:'MUZN-invoice-'+String(h.id).slice(-8)+'.pdf'});
+  return printHTMLDoc(singleSaleHTML(h),{paper:'thermal',filename:'MUZN-invoice-'+String(h.id).slice(-8)+'.pdf'});
+}
+function simpleReceiptHTML(title,rows,amount,footer){
+  const e=escHtml;
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+e(title)+'</title><style>'+
+    'body{font-family:Arial,Tahoma,sans-serif;color:#111;margin:0;font-size:11px;line-height:1.5}.rh{text-align:center;border-bottom:1px dashed #555;padding-bottom:8px;margin-bottom:8px}.rh h1{font-size:16px;margin:0 0 3px}.rh b{font-size:13px}.rr{display:flex;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px dotted #bbb}.rr span:first-child{color:#444}.ra{display:flex;justify-content:space-between;gap:5px;border-top:1px solid #222;margin-top:8px;padding-top:7px;font-size:14px;font-weight:bold}.rf{text-align:center;margin-top:12px;font-size:10px}</style></head><body>'+
+    '<header class="rh"><h1>'+e(store.company.name)+'</h1><b>'+e(title)+'</b></header>'+
+    rows.map(row=>'<div class="rr"><span>'+e(row[0])+'</span><b>'+e(row[1]??'—')+'</b></div>').join('')+
+    '<div class="ra"><span>المبلغ</span><b>'+e(fmt(amount))+' '+e(cur())+'</b></div>'+
+    '<footer class="rf">'+e(footer||'شاكرين تعاملكم')+'<br>'+e(store.company.name)+'</footer></body></html>';
+}
 /* عارض داخل التطبيق: لا نفتح تبويباً جديداً لأن تطبيق الآيفون (PWA) لا يوفّر زر رجوع منه */
 function closeDocView(){
   const v=byId('doc-view');if(v)v.remove();
+  const pageRule=byId('doc-print-size');if(pageRule)pageRule.remove();
   document.body.classList.remove('doc-open');
 }
-function printHTMLDoc(html){
+async function createDocumentPDF(content,css,paper,filename){
+  if(typeof window.html2pdf!=='function')throw new Error('مكتبة إنشاء PDF غير محمّلة');
+  const thermal=paper==='thermal',holder=document.createElement('div');
+  holder.style.cssText='position:fixed;left:0;top:0;z-index:199999;background:#fff;color:#111;direction:rtl;overflow:visible;';
+  holder.style.width=thermal?'54mm':'190mm';
+  const pageCss=thermal?
+    '@page{size:58mm 200mm;margin:2mm}.doc{width:54mm;max-width:54mm;padding:2mm;font-size:10px}.doc h1{font-size:16px}.doc table{font-size:9px}.doc th,.doc td{padding:3px 2px}.doc-thermal .meta{display:block}.doc-thermal table{table-layout:fixed;word-break:break-word}':
+    '@page{size:A4 portrait;margin:10mm}.doc{width:190mm;max-width:190mm;padding:0}';
+  holder.innerHTML='<style>'+css+' .doc{direction:rtl;text-align:right;background:#fff;color:#111;margin:0;line-height:1.5;font-family:Arial,Tahoma,sans-serif}'+pageCss+'</style>'+
+    '<div class="doc '+(thermal?'doc-thermal':'doc-a4')+'">'+content+'</div>';
+  document.body.appendChild(holder);
+  try{
+    if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const target=holder.querySelector('.doc');
+    const thermalHeight=Math.min(5000,Math.max(40,Math.ceil(target.scrollHeight*25.4/96+4)));
+    const options={
+      filename,
+      margin:thermal?2:10,
+      image:{type:'jpeg',quality:0.98},
+      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollY:0},
+      jsPDF:{unit:'mm',format:thermal?[58,thermalHeight]:'a4',orientation:'portrait'},
+      pagebreak:{mode:['css','legacy']}
+    };
+    const blob=await window.html2pdf().set(options).from(target).outputPdf('blob');
+    if(!(blob instanceof Blob)||blob.size===0)throw new Error('ملف PDF الناتج فارغ');
+    return{blob,file:new File([blob],filename,{type:'application/pdf'})};
+  }finally{holder.remove()}
+}
+function printHTMLDoc(html,options){
+  options=options||{};
+  const paper=options.paper==='thermal'?'thermal':'a4';
+  const filename=options.filename||('MUZN-document-'+today()+'.pdf');
   closeDocView();
   const doc=new DOMParser().parseFromString(html,'text/html');
   const css=Array.from(doc.querySelectorAll('style')).map(x=>x.textContent).join('').replace(/@media print\{body\{[^}]*\}\}/g,'').replace(/(^|\})body\{/g,'$1.doc{');
   const v=document.createElement('div');v.id='doc-view';
-  v.innerHTML='<div class="dv-bar"><button type="button" class="btn-primary" data-dv="close">✕ إغلاق</button><button type="button" class="btn-ghost" data-dv="print">🖨️ طباعة / PDF</button></div><div class="dv-page"></div>';
+  v.innerHTML='<div class="dv-bar"><button type="button" class="btn-ghost" data-dv="close">✕ إغلاق</button><select data-dv="paper" aria-label="مقاس الورق"><option value="thermal">حراري 58 مم</option><option value="a4">A4</option></select><button type="button" class="btn-ghost" data-dv="share">مشاركة PDF</button><button type="button" class="btn-primary" data-dv="print">طباعة / حفظ PDF</button></div><div class="dv-page"></div>';
   const root=v.querySelector('.dv-page').attachShadow({mode:'open'});
-  root.innerHTML='<style>'+css+'.doc{direction:rtl;text-align:right;background:#fff;margin:0;padding:16px;line-height:1.6}table{table-layout:auto}</style><div class="doc">'+doc.body.innerHTML+'</div>';
+  root.innerHTML='<style>'+css+'.doc{direction:rtl;text-align:right;background:#fff;color:#111;margin:0;padding:16px;line-height:1.5;font-family:Arial,Tahoma,sans-serif}.doc-thermal{width:54mm;max-width:54mm;margin:0 auto!important;padding:2mm!important;font-size:10px;overflow-wrap:anywhere}.doc-thermal h1{font-size:16px}.doc-thermal h2{font-size:14px}.doc-thermal h3{font-size:12px}.doc-thermal table{width:100%;table-layout:fixed;font-size:9px;word-break:break-word}.doc-thermal th,.doc-thermal td{padding:3px 2px}.doc-thermal .meta{display:block}.doc-a4{width:auto;max-width:100%}table{table-layout:auto}</style><div class="doc '+(paper==='thermal'?'doc-thermal':'doc-a4')+'">'+doc.body.innerHTML+'</div>';
+  const pageStyle=document.createElement('style');
+  root.appendChild(pageStyle);
+  const pageRule=document.createElement('style');
+  pageRule.id='doc-print-size';
+  document.head.appendChild(pageRule);
+  const setPageStyle=mode=>{
+    const content=root.querySelector('.doc');
+    const heightMm=Math.min(5000,Math.max(40,Math.ceil(content.scrollHeight*25.4/96+4)));
+    pageStyle.textContent=mode==='thermal'?
+      '@media print{.doc{width:54mm;margin:0;padding:2mm}}':
+      '@media print{.doc{width:auto;max-width:100%;margin:0;padding:0}}';
+    pageRule.textContent=mode==='thermal'?
+      '@media print{@page{size:58mm '+heightMm+'mm;margin:2mm}}':
+      '@media print{@page{size:A4 portrait;margin:10mm}}';
+  };
+  setPageStyle(paper);
   v.querySelector('[data-dv="close"]').onclick=closeDocView;
-  v.querySelector('[data-dv="print"]').onclick=()=>{try{window.print()}catch(x){toast('الطباعة غير متاحة','err')}};
+  v.querySelector('[data-dv="print"]').onclick=()=>{try{setPageStyle(paperSelect.value);window.print()}catch(x){toast('الطباعة غير متاحة','err')}};
+  const paperSelect=v.querySelector('[data-dv="paper"]');
+  paperSelect.value=paper;
+  paperSelect.onchange=()=>{
+    const content=root.querySelector('.doc');
+    content.classList.toggle('doc-thermal',paperSelect.value==='thermal');
+    content.classList.toggle('doc-a4',paperSelect.value==='a4');
+    setPageStyle(paperSelect.value);
+    preparedFile=null;
+    shareButton.textContent='مشاركة PDF';
+  };
+  const shareButton=v.querySelector('[data-dv="share"]');
+  let preparedFile=null,generatingPDF=false;
+  shareButton.onclick=async()=>{
+    if(preparedFile){
+      try{
+        const sharePromise=navigator.share({files:[preparedFile],title:'مستند MUZN'});
+        await sharePromise;
+        preparedFile=null;shareButton.textContent='مشاركة PDF';
+        toast('تم إرسال PDF للمشاركة','ok');
+      }catch(error){
+        if(error&&error.name==='AbortError')return;
+        console.error('PDF sharing failed',error);toast('تعذرت المشاركة؛ يمكنك حفظ PDF من زر الطباعة','err');
+      }
+      return;
+    }
+    if(generatingPDF)return;
+    generatingPDF=true;shareButton.disabled=true;shareButton.textContent='جارٍ تجهيز PDF…';
+    try{
+      const result=await createDocumentPDF(root.querySelector('.doc').innerHTML,css,paperSelect.value,filename);
+      if(navigator.share&&navigator.canShare&&navigator.canShare({files:[result.file]})){
+        preparedFile=result.file;
+        shareButton.textContent='اضغط لإرسال PDF';
+        toast('الملف جاهز؛ اضغط «إرسال PDF» مرة أخرى لاختيار Xprinter','ok');
+      }else{
+        const url=URL.createObjectURL(result.blob),a=document.createElement('a');
+        a.href=url;a.download=filename;a.style.display='none';
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        toast('تم تنزيل PDF؛ افتحه ثم شاركه إلى تطبيق Xprinter','ok');
+        shareButton.textContent='مشاركة PDF';
+      }
+    }catch(error){
+      console.error('PDF export failed',error);
+      toast('تعذر إنشاء PDF: '+String(error&&error.message||error),'err');
+      shareButton.textContent='مشاركة PDF';
+    }finally{
+      generatingPDF=false;shareButton.disabled=false;
+    }
+  };
   document.body.appendChild(v);
   document.body.classList.add('doc-open');
 }
 function invoiceExportSheet(cid){
   const c=store.customers.find(x=>x.id===cid);if(!canViewCustomer(c))return;
   const invs=custInvoices(cid);
-  if(!invs.length){toast('لا فواتير لهذا العميل','err');return}
-  const opts='<option value="all">كل الفواتير (كشف حساب كامل)</option>'+
+  const opts='<option value="all">كشف حساب كامل</option>'+
     invs.slice().reverse().map(h=>'<option value="'+h.id+'">'+h.date+' · '+escHtml(SALE_TYPE_AR[h.type]||h.type)+' · '+fmt(saleTotal(h))+' '+escHtml(cur())+'</option>').join('');
-  openSheet('<h3>📄 فاتورة العميل: '+escHtml(c.name)+'</h3>'+
+  openSheet('<h3>📄 كشف حساب العميل: '+escHtml(c.name)+'</h3>'+
     '<label class="fl">النطاق</label><select class="in" id="inv-scope">'+opts+'</select>'+
+    '<label class="fl">مقاس الطباعة</label><select class="in" id="inv-paper"><option value="thermal">طابعة حرارية 58 مم (Xprinter)</option><option value="a4">ورقة A4</option></select>'+
     '<textarea class="rep" rows="12" id="inv-text" readonly style="margin-top:10px"></textarea>'+
-    '<div class="btnrow"><button class="btn-primary" id="inv-pdf" type="button">📄 تصدير PDF</button><button class="btn-ghost" id="inv-copy" type="button">📋 نسخ النص</button></div>'+
+    '<div class="btnrow"><button class="btn-primary" id="inv-pdf" type="button">🖨️ معاينة وطباعة / PDF</button><button class="btn-ghost" id="inv-copy" type="button">📋 نسخ النص</button></div>'+
     (c.phone?'<a class="btn-ghost" id="inv-wa" style="text-align:center;text-decoration:none;display:block;margin-top:8px" target="_blank" href="#">📱 إرسال النص واتساب</a>':'')+
-    '<p class="muted" style="margin:8px 0 0;font-size:12px">لحفظ PDF: اختر «حفظ كـ PDF» من نافذة الطباعة.</p>'+
+    '<p class="muted" style="margin:8px 0 0;font-size:12px">على iPhone: اختر مشاركة PDF ثم تطبيق Xprinter، أو احفظه في «الملفات» وافتحه من تطبيق الطابعة.</p>'+
     '<button class="btn-ghost btn-block" id="inv-close" type="button" style="margin-top:8px">إغلاق</button>');
   const upd=()=>{
     const txt=invoiceText(cid,byId('inv-scope').value);
@@ -4650,7 +4811,10 @@ function invoiceExportSheet(cid){
     const wa=byId('inv-wa');if(wa)wa.href='https://wa.me/'+c.phone.replace(/[^\d]/g,'')+'?text='+encodeURIComponent(txt);
   };
   byId('inv-scope').onchange=upd;upd();
-  byId('inv-pdf').onclick=()=>printHTMLDoc(invoiceHTML(cid,byId('inv-scope').value));
+  byId('inv-pdf').onclick=()=>{
+    const scope=byId('inv-scope').value,paper=byId('inv-paper').value;
+    printHTMLDoc(invoiceHTML(cid,scope,paper),{paper,filename:'MUZN-'+(scope==='all'?'statement':'invoice')+'-'+String(cid).slice(-8)+'.pdf'});
+  };
   byId('inv-copy').onclick=()=>copyText(byId('inv-text').value);
   byId('inv-close').onclick=closeSheet;
 }
@@ -8666,10 +8830,15 @@ function paymentReceiptSheet(pid){
     '<textarea class="rep" rows="14" id="pr-text" readonly></textarea>'+
     '<div class="btnrow">'+
       (phone?'<a class="btn-primary" style="text-align:center;text-decoration:none;display:block" target="_blank" href="https://wa.me/'+phone+'?text='+encodeURIComponent(text)+'">📱 إرسال واتساب</a>':'<span class="hint">لا يوجد رقم هاتف للعميل</span>')+
-      '<button class="btn-ghost" id="pr-copy" type="button">نسخ</button></div>'+
+      '<button class="btn-ghost" id="pr-copy" type="button">نسخ</button><button class="btn-ghost" id="pr-print" type="button">🖨️ طباعة / PDF</button></div>'+
+    '<p class="muted" style="font-size:12px">للطابعة الحرارية على iPhone شارك ملف PDF إلى تطبيق Xprinter.</p>'+
     '<button class="btn-ghost btn-block" id="pr-close" type="button" style="margin-top:8px">إغلاق</button>');
   byId('pr-text').value=text;
   byId('pr-copy').onclick=()=>copyText(text);
+  byId('pr-print').onclick=()=>printHTMLDoc(simpleReceiptHTML('سند قبض',[
+    ['رقم السند',String(p.id).slice(-8)],['العميل',c.name],['التاريخ',p.date],['طريقة الدفع',CH_AR[p.channel]||p.channel],
+    ['الرصيد بعد السند',fmt(custBal(store,c).remainingWithTax)+' '+cur()]
+  ],p.amount,'تم استلام المبلغ'),{paper:'thermal',filename:'MUZN-receipt-'+String(p.id).slice(-8)+'.pdf'});
   byId('pr-close').onclick=closeSheet;
 }
 document.addEventListener('click',e=>{
@@ -8779,9 +8948,13 @@ function receiptSheet(id){
     '<div class="kv"><span>من</span><b>'+escHtml(d.name)+'</b></div><div class="kv"><span>الطريقة</span><b>'+(r.method==='cash'?'نقداً':'تحويل')+'</b></div>'+
     (r.note?'<div class="kv"><span>ملاحظة</span><b>'+escHtml(r.note)+'</b></div>':'')+'<div class="kv big"><span>المبلغ</span><b>'+fmt(r.amount)+' '+cur()+'</b></div>'+
     '<div class="kv"><span>المتبقي</span><b>'+fmt(s.bal)+' '+cur()+'</b></div><div class="kv"><span>المستلم</span><b>'+escHtml(r.by||'—')+'</b></div></div>'+
-    '<div class="btnrow"><button class="btn-primary" id="rc-copy">نسخ</button><button class="btn-ghost" id="rc-print">طباعة</button></div>');
+    '<div class="btnrow"><button class="btn-primary" id="rc-copy">نسخ</button><button class="btn-ghost" id="rc-print">🖨️ طباعة / PDF</button></div>'+
+    '<p class="muted" style="font-size:12px">للطابعة الحرارية على iPhone شارك ملف PDF إلى تطبيق Xprinter.</p>');
   byId('rc-copy').onclick=()=>copyText(text);
-  byId('rc-print').onclick=()=>{try{window.print()}catch(e){toast('غير متاح','err')}};
+  byId('rc-print').onclick=()=>printHTMLDoc(simpleReceiptHTML('إيصال استلام',[
+    ['رقم الإيصال',r.no],['التاريخ',r.date],['من الموزع',d.name],['طريقة الدفع',r.method==='cash'?'نقداً':'تحويل'],
+    ['المتبقي',fmt(s.bal)+' '+cur()],['المستلم',r.by||'—'],...(r.note?[['ملاحظة',r.note]]:[])
+  ],r.amount,'تم استلام المبلغ'),{paper:'thermal',filename:'MUZN-remittance-'+String(r.no||r.id).replace(/[^\w-]/g,'-')+'.pdf'});
 }
 function renderDistributors(){
   if(!byId('di-cards'))return;
