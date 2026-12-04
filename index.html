@@ -8247,11 +8247,8 @@ function supplierPaySheet(sid){
       if(v.amount>bal+0.001){toast('أكبر من المستحق','err');return false}
       if(!v.method){toast('اختر الطريقة','err');return false}
       const row={id:uuid(),date:today(),supplier_id:sid,amount:v.amount,method:v.method,note:v.note,by:user.name,ts:Date.now()};
-      const ok=await tryCommit(
-        draft=>{draft.supplier_payments.unshift(row)},
-        async()=>{await adapter.saveSimple('supplier_payments',row)},
-        {rerender:['purchases','overview']}
-      );
+      const tx={id:uuid(),date:row.date,account_id:treasuryAccountId(row.method),direction:'out',amount:r3(row.amount),source:'supplier_payment',source_id:row.id,description:'تسديد مورد - '+s.name+(row.note?' - '+row.note:''),by:user.name,ts:row.ts};
+      const ok=await saveFinancialOutflow('supplier_payments',row,tx,null,['purchases','overview']);
       if(ok){closeSheet();toast('تم','ok')}
       return false;
     }});
@@ -10747,6 +10744,31 @@ const EXP_CATS=['إيجار','كهرباء وماء','وقود ونقل','صيا
 function monthKeys(n){const o=[],now=new Date();for(let i=0;i<n;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);o.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}return o}
 function finAudit(d,ar){d.audit.unshift(ar)}
 async function finPersist(table,row,ar){await adapter.saveSimple(table,row);try{await adapter.saveSimple('audit',ar)}catch(e){console.warn('audit',e)}}
+function financeSaveError(error){
+  const code=error&&error.code?(' ('+error.code+')'):'';
+  const message=String(error&&error.message||error||'تعذر الحفظ');
+  return 'تعذر حفظ العملية المالية'+code+': '+message;
+}
+async function saveFinancialOutflow(table,row,transaction,ar,rerender){
+  return tryCommit(
+    draft=>{
+      draft[table]=[row].concat(draft[table]||[]);
+      draft.treasury_transactions=[transaction].concat(draft.treasury_transactions||[]);
+      if(ar)finAudit(draft,ar);
+    },
+    async()=>{
+      await adapter.saveSimple(table,row);
+      try{await adapter.saveSimple('treasury_transactions',transaction)}
+      catch(error){
+        try{await adapter.deleteSimple(table,row.id)}
+        catch(rollbackError){console.error('Financial record rollback failed',rollbackError)}
+        throw error;
+      }
+      if(ar){try{await adapter.saveSimple('audit',ar)}catch(error){console.warn('audit',error)}}
+    },
+    {rerender,errorMessage:financeSaveError}
+  );
+}
 
 function ensureTreasuryAccounts(){
   store.treasury_accounts=store.treasury_accounts||[];
@@ -11249,9 +11271,9 @@ function expenseSheet(){
     if(v.amount<=0){toast('أدخل مبلغاً صحيحاً','err');return false}
     const row={id:uuid(),date:v.date,category:v.category,amount:r3(v.amount),method:v.method||'cash',profit_impact:v.profit_impact==='yes',note:v.note||'',by:user.name,ts:Date.now()};
     const ar=auditRow('مصروف',v.category+' '+fmt(row.amount));
-    const ok=await tryCommit(d=>{d.expenses=[row].concat(d.expenses||[]);finAudit(d,ar)},async()=>{await finPersist('expenses',row,ar)},{rerender:['finance','overview']});
+    const tx={id:uuid(),date:v.date,account_id:treasuryAccountId(row.method),direction:'out',amount:row.amount,source:'expense',source_id:row.id,description:'مصروف - '+row.category+(row.note?' - '+row.note:''),by:user.name,ts:row.ts};
+    const ok=await saveFinancialOutflow('expenses',row,tx,ar,['finance','overview']);
     if(ok){
-      await addTreasuryTransaction({id:uuid(),date:v.date,account_id:treasuryAccountId(row.method),direction:'out',amount:row.amount,source:'expense',source_id:row.id,description:'مصروف - '+row.category+(row.note?' - '+row.note:''),by:user.name,ts:row.ts});
       closeSheet();toast('تم تسجيل المصروف','ok')
     }
     return false}});
@@ -11280,9 +11302,9 @@ function paySheet(){
     const u=(store.users||[]).find(x=>x.name===emp);
     const row={id:uuid(),date:v.date,month:v.month,employee:emp,user_id:u?u.id:null,base:r3(v.base),bonus:r3(v.bonus),deduction:r3(v.deduction),net:netv,method:v.method||'cash',note:v.note||'',by:user.name,ts:Date.now()};
     const ar=auditRow('راتب',emp+' '+fmt(netv));
-    const ok=await tryCommit(d=>{d.payroll=[row].concat(d.payroll||[]);finAudit(d,ar)},async()=>{await finPersist('payroll',row,ar)},{rerender:['finance','overview']});
+    const tx={id:uuid(),date:v.date,account_id:treasuryAccountId(row.method),direction:'out',amount:row.net,source:'payroll',source_id:row.id,description:'راتب - '+emp+(row.note?' - '+row.note:''),by:user.name,ts:row.ts};
+    const ok=await saveFinancialOutflow('payroll',row,tx,ar,['finance','overview']);
     if(ok){
-      await addTreasuryTransaction({id:uuid(),date:v.date,account_id:treasuryAccountId(row.method),direction:'out',amount:row.net,source:'payroll',source_id:row.id,description:'راتب - '+emp+(row.note?' - '+row.note:''),by:user.name,ts:row.ts});
       closeSheet();toast('تم تسجيل الراتب (الصافي '+fmt(netv)+')','ok')
     }
     return false}});
